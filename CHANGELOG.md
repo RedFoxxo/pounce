@@ -3,6 +3,15 @@
 Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 `Cargo.toml` and is reported to MCP clients in the server handshake.
 
+## 2.0.1 — 2026-11-30
+
+- Every tool description says what the tool answers, when to use it and which
+  neighbouring tool to use instead, and every parameter (nested ones too) has
+  a description. Tool names, parameters and behaviour are unchanged.
+- Every tool carries MCP annotations: reads are `readOnlyHint`, deletions and
+  removals `destructiveHint`, and none is `openWorldHint` (pounce talks only to
+  your Targetprocess instance).
+
 ## 2.0.0 — 2026-11-30
 
 The same server, rewritten in Rust: one executable without Node.js, about 7 MB

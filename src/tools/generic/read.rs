@@ -55,15 +55,15 @@ pub fn sort_params(
 /// The where/include/sort/limit parameters of read_query and read_collection.
 fn query_fields() -> Vec<Field> {
     vec![
-        field("where", string()).optional().describe(
-            "v1 filter, e.g. (EntityState.Name eq 'Open') and (Project.Id eq 2). Operators: eq, ne, gt, gte, lt, lte, contains, in; no 'or'.",
-        ),
+        field("where", string())
+            .optional()
+            .describe("v1 filter, e.g. (Project.Id eq 2) and (Name contains 'x'); no 'or'"),
         include_field(),
         exclude_field(),
         append_field(),
         field("orderBy", string())
             .optional()
-            .describe("Sort field; \"Field desc\" is accepted"),
+            .describe("Sort field; \"Field desc\" works"),
         field("orderByDesc", string())
             .optional()
             .describe("Sort field, descending"),
@@ -72,7 +72,7 @@ fn query_fields() -> Vec<Field> {
 }
 
 fn include_field() -> Field {
-    include("include").describe("Fields to return, e.g. [Id,Name,Project[Name],Tasks[Id,Name]]")
+    include("include").describe("Fields to return, e.g. [Id,Name,Project[Name]]")
 }
 
 fn exclude_field() -> Field {
@@ -80,7 +80,7 @@ fn exclude_field() -> Field {
 }
 
 fn append_field() -> Field {
-    include("append").describe("Calculated values, e.g. [Tasks-Count,Bugs-Count]")
+    include("append").describe("Computed values, e.g. [Tasks-Count]")
 }
 
 fn read_options(args: &Args) -> ReadOptions {
@@ -123,8 +123,12 @@ fn with_note(data: Value, note: Map<String, Value>) -> Value {
 fn read_meta() -> Tool {
     Tool {
         name: "read_meta",
-        description: "Describe this instance's resources, or one resource's fields and collections. Use it before other raw tools.",
-        fields: vec![resource().optional()],
+        description: "List this instance's resources and operations, or one resource's fields, collections and write tools. Call it first to get names right for the other raw tools.",
+        fields: vec![
+            resource()
+                .optional()
+                .describe("Resource to describe; omit to list all"),
+        ],
         handler: handler!(|ctx, args| {
             let name = args.opt_str("resource");
             let request = match &name {
@@ -231,10 +235,10 @@ fn read_meta() -> Tool {
 fn read_get() -> Tool {
     Tool {
         name: "read_get",
-        description: "Get one entity of any resource by id (raw). Prefer read_card for cards.",
+        description: "One entity of any resource by id as raw JSON, shaped by include/exclude/append; inner collections up to 1000 items. For cards use read_card.",
         fields: vec![
             resource(),
-            id("id"),
+            id("id").describe("Entity id"),
             include_field(),
             exclude_field(),
             append_field(),
@@ -260,7 +264,7 @@ fn read_query() -> Tool {
     fields.extend(query_fields());
     Tool {
         name: "read_query",
-        description: "Query any resource with where/include/orderBy (raw), fully paged. Use include to keep results small.",
+        description: "List entities of any resource by v1 filter as raw JSON, with count and truncated. To find cards use read_search; for or-conditions or aggregations, read_v2_query.",
         fields,
         handler: handler!(|ctx, args| {
             let name = args.str("resource");
@@ -286,14 +290,14 @@ fn read_query() -> Tool {
 fn read_collection() -> Tool {
     let mut fields = vec![
         resource(),
-        id("id"),
+        id("id").describe("Owning entity id"),
         field("collection", nonempty())
             .describe("Collection name, e.g. Tasks, Comments, Assignments"),
     ];
     fields.extend(query_fields());
     Tool {
         name: "read_collection",
-        description: "Get an inner collection of an entity, e.g. UserStories/{id}/Tasks (raw), fully paged.",
+        description: "List one entity's inner collection, e.g. a story's Tasks, as raw JSON, filtered like read_query. For a card's comments, relations or times use read_comments, read_relations, read_times.",
         fields,
         handler: handler!(|ctx, args| {
             let name = args.str("resource");

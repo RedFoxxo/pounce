@@ -193,23 +193,22 @@ async fn remove_from_collection(ctx: &Ctx, tier: WriteTier, args: Args) -> Answe
 }
 
 fn collection_name() -> Field {
-    field("collection", nonempty())
-        .describe("Collection name from read_meta, e.g. Assignments, TagObjects, Builds")
+    field("collection", nonempty()).describe("Collection name from read_meta, e.g. Assignments")
 }
 
 fn collection_items() -> Field {
-    field("items", list(Kind::Record(None), Some(1), None)).describe(
-        r#"Items to add, e.g. [{"GeneralUser":{"Id":1},"Role":{"Id":13}}] or [{"Id":42}] to link an existing entity"#,
-    )
+    field("items", list(Kind::Record(None), Some(1), None))
+        .describe(r#"Items, e.g. [{"Id":42}] to link an existing entity"#)
 }
 
 fn write_bulk() -> Tool {
     Tool {
         name: "write_bulk",
-        description: "Create or update up to 500 entities of one resource (raw); items with \"Id\" update. Nothing is sent if one is invalid.",
+        description: "Create or update up to 500 non-admin entities of one resource; items with Id update. Nothing is sent if any item is invalid. For one entity use write_create or write_update.",
         fields: vec![
             resource(),
-            field("items", list(Kind::Record(None), Some(1), Some(BULK_LIMIT))),
+            field("items", list(Kind::Record(None), Some(1), Some(BULK_LIMIT)))
+                .describe(r#"Targetprocess JSON objects; with "Id" updates, without creates"#),
         ],
         handler: handler!(|ctx, args| {
             let name = args.str("resource");
@@ -288,8 +287,8 @@ fn write_bulk() -> Tool {
 fn delete_bulk() -> Tool {
     Tool {
         name: "delete_bulk",
-        description: "Delete up to 500 entities of one resource by id (raw).",
-        fields: vec![resource(), ids("ids", BULK_LIMIT)],
+        description: "Permanently delete up to 500 entities of one resource by id in one request. For one entity use delete_entity; for cards, delete_card. Admin resources are refused.",
+        fields: vec![resource(), ids("ids", BULK_LIMIT).describe("Entity ids")],
         handler: handler!(|ctx, args| {
             let ids = args.opt_ids("ids").unwrap_or_default();
             let (_, r) = writable(
@@ -313,26 +312,33 @@ pub fn write_tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "write_create",
-            description: "Create an entity of any resource (raw), validated against the catalog. Prefer write_create_card for cards.",
+            description: "Create one entity of any non-admin resource from Targetprocess JSON, validated first; lists fields that did not persist. For cards use write_create_card; admin resources, admin_create.",
             fields: vec![
                 resource(),
-                fields().describe(
-                    r#"Targetprocess JSON without Id, e.g. {"Name":"x","Project":{"Id":2}}; children nest as {"Tasks":{"Items":[...]}}; custom fields as "CustomFields":[{"Name","Value"}]"#,
-                ),
+                fields().describe(r#"JSON without Id, e.g. {"Name":"x","Project":{"Id":2}}"#),
             ],
             handler: handler!(|ctx, args| { create_entity(ctx, WriteTier::Write, args).await }),
         },
         Tool {
             name: "write_update",
-            description: "Update fields of any entity (raw), validated and read back. Card effort: use write_set_role_effort.",
-            fields: vec![resource(), id("id"), fields()],
+            description: "Change the given fields of one entity of any non-admin resource, validated first; lists fields that did not persist. For cards use write_update_card; admin resources, admin_update.",
+            fields: vec![
+                resource(),
+                id("id").describe("Entity id"),
+                fields().describe("Fields to change as Targetprocess JSON; others stay"),
+            ],
             handler: handler!(|ctx, args| { update_entity(ctx, WriteTier::Write, args).await }),
         },
         write_bulk(),
         Tool {
             name: "write_collection_add",
-            description: "Append items to a collection of any entity (raw); nothing is replaced.",
-            fields: vec![resource(), id("id"), collection_name(), collection_items()],
+            description: "Append items to one entity's inner collection, keeping existing ones. For card assignments use write_assign; teams, write_team; admin entities, admin_collection_add.",
+            fields: vec![
+                resource(),
+                id("id").describe("Owning entity id"),
+                collection_name(),
+                collection_items(),
+            ],
             handler: handler!(|ctx, args| { add_to_collection(ctx, WriteTier::Write, args).await }),
         },
     ]
@@ -342,19 +348,19 @@ pub fn delete_tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "delete_entity",
-            description: "Delete one entity of any resource (raw); reports what was deleted.",
-            fields: vec![resource(), id("id")],
+            description: "Permanently delete one entity of any non-admin resource by id; answers with its name. For cards use delete_card; relations, delete_relation; admin resources, admin_delete.",
+            fields: vec![resource(), id("id").describe("Entity id")],
             handler: handler!(|ctx, args| { delete_entity(ctx, WriteTier::Delete, args).await }),
         },
         delete_bulk(),
         Tool {
             name: "delete_collection_remove",
-            description: "Remove items from a collection of any entity by child id (raw), e.g. unlink test cases from a test plan.",
+            description: "Remove items from one entity's inner collection by child id, e.g. test cases from a test plan. For card assignments use write_unassign; teams, write_team; admin, admin_collection_remove.",
             fields: vec![
                 resource(),
-                id("id"),
+                id("id").describe("Owning entity id"),
                 collection_name(),
-                ids("childIds", BULK_LIMIT),
+                ids("childIds", BULK_LIMIT).describe("Ids of the items to remove"),
             ],
             handler: handler!(|ctx, args| {
                 remove_from_collection(ctx, WriteTier::Delete, args).await
@@ -363,9 +369,13 @@ pub fn delete_tools() -> Vec<Tool> {
     ]
 }
 
+fn admin_resource() -> Field {
+    resource().describe("Admin resource, e.g. Project, Team, Role; see read_meta")
+}
+
 macro_rules! admin_note {
     () => {
-        " (Project, Team, User, Process, Workflow, Role, CustomField, ...); needs an administrator token."
+        " Admin resources only (Project, Team, User, Role...). Changes config for everyone: only on explicit request, with an admin token."
     };
 }
 
@@ -373,42 +383,63 @@ pub fn admin_tools() -> Vec<Tool> {
     vec![
         Tool {
             name: "admin_create",
-            description: concat!("Create an administration entity", admin_note!()),
-            fields: vec![resource(), fields()],
+            description: concat!(
+                "Create an admin entity from Targetprocess JSON, validated first.",
+                admin_note!()
+            ),
+            fields: vec![
+                admin_resource(),
+                fields().describe(r#"JSON without Id, e.g. {"Name":"Ops"}"#),
+            ],
             handler: handler!(|ctx, args| { create_entity(ctx, WriteTier::Admin, args).await }),
         },
         Tool {
             name: "admin_update",
-            description: concat!("Update an administration entity", admin_note!()),
-            fields: vec![resource(), id("id"), fields()],
+            description: concat!(
+                "Change the given fields of an admin entity, validated first.",
+                admin_note!()
+            ),
+            fields: vec![
+                admin_resource(),
+                id("id").describe("Entity id"),
+                fields().describe("Fields to change as Targetprocess JSON; others stay"),
+            ],
             handler: handler!(|ctx, args| { update_entity(ctx, WriteTier::Admin, args).await }),
         },
         Tool {
             name: "admin_delete",
-            description: concat!("Delete an administration entity", admin_note!()),
-            fields: vec![resource(), id("id")],
+            description: concat!(
+                "Permanently delete an admin entity; restore with admin_undelete.",
+                admin_note!()
+            ),
+            fields: vec![admin_resource(), id("id").describe("Entity id")],
             handler: handler!(|ctx, args| { delete_entity(ctx, WriteTier::Admin, args).await }),
         },
         Tool {
             name: "admin_collection_add",
             description: concat!(
-                "Add items to a collection of an administration entity, e.g. Team TeamMembers",
+                "Append items to an admin entity's collection, e.g. TeamMembers.",
                 admin_note!()
             ),
-            fields: vec![resource(), id("id"), collection_name(), collection_items()],
+            fields: vec![
+                admin_resource(),
+                id("id").describe("Owning entity id"),
+                collection_name(),
+                collection_items(),
+            ],
             handler: handler!(|ctx, args| { add_to_collection(ctx, WriteTier::Admin, args).await }),
         },
         Tool {
             name: "admin_collection_remove",
             description: concat!(
-                "Remove items from a collection of an administration entity",
+                "Remove items from an admin entity's collection by child id.",
                 admin_note!()
             ),
             fields: vec![
-                resource(),
-                id("id"),
+                admin_resource(),
+                id("id").describe("Owning entity id"),
                 collection_name(),
-                ids("childIds", BULK_LIMIT),
+                ids("childIds", BULK_LIMIT).describe("Ids of the items to remove"),
             ],
             handler: handler!(|ctx, args| {
                 remove_from_collection(ctx, WriteTier::Admin, args).await

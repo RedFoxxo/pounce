@@ -119,12 +119,12 @@ async fn children_after(ctx: &Ctx, listed: Vec<Value>, cut: &[String]) -> Value 
 fn delete_card() -> Tool {
     Tool {
         name: "delete_card",
-        description: "Delete a card by id; reports what was deleted and the parent card's state and efforts before/after.",
+        description: "Permanently delete a card; answers with the children Targetprocess deleted vs kept and the parent's state and efforts before/after. To close it instead, use write_set_state.",
         fields: vec![
-            id("id"),
-            field("withChildren", Kind::Bool).optional().describe(
-                "Required for a card with child cards (a story's tasks and bugs, a feature's stories, ...). Targetprocess deletes some with it and keeps others without a parent; the answer lists which",
-            ),
+            id("id").describe("Card id"),
+            field("withChildren", Kind::Bool)
+                .optional()
+                .describe("Required when the card has child cards; some get deleted, some kept"),
         ],
         handler: handler!(|ctx, args| {
             let card = read_card_raw(ctx, args.id("id"))
@@ -148,9 +148,7 @@ fn delete_card() -> Tool {
                 .as_object()
                 .into_iter()
                 .flatten()
-                .filter(|(k, n)| {
-                    kinds.contains(&k.as_str()) && n.as_f64().is_some_and(|n| n > 0.0)
-                })
+                .filter(|(k, n)| kinds.contains(&k.as_str()) && n.as_f64().is_some_and(|n| n > 0.0))
                 .map(|(k, n)| (k.clone(), n.clone()))
                 .collect();
             if !children.is_empty() && !args.bool("withChildren") {
@@ -238,13 +236,13 @@ fn delete_card() -> Tool {
 fn delete_relation() -> Tool {
     Tool {
         name: "delete_relation",
-        description: "Delete the relation between two cards, in either direction.",
+        description: "Delete the relation between two cards, in either direction; the cards stay. Refused when there is none, or several and relation is omitted. To list them, use read_relations.",
         fields: vec![
-            id("id"),
-            id("to"),
+            id("id").describe("Card id"),
+            id("to").describe("Id of the other card"),
             field("relation", string())
                 .optional()
-                .describe("Relation type name, when the cards have several"),
+                .describe("Relation type name; needed when there are several"),
         ],
         handler: handler!(|ctx, args| {
             let (from, to) = (args.id("id"), args.id("to"));

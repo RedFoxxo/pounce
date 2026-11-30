@@ -126,21 +126,28 @@ pub fn tools_for(sets: &[Toolset]) -> Vec<Tool> {
     tools
 }
 
-/// The `tools/list` answer. Only reads are marked; everything else keeps the MCP
-/// defaults (not read-only, destructive, open world).
+/// Tools that delete or remove data: marked destructive. Every other write is not.
+const DESTRUCTIVE: [&str; 2] = ["admin_delete", "admin_collection_remove"];
+
+/// The `tools/list` answer. Every tool says whether it only reads or may destroy
+/// data; none reaches beyond the one Targetprocess instance (not open world).
 pub fn list(tools: &[Tool]) -> Value {
     let listed: Vec<Value> = tools
         .iter()
         .map(|t| {
-            let mut tool = json!({
+            let annotations = match tier_of(t.name) {
+                Some(Tier::Read) => json!({ "readOnlyHint": true, "openWorldHint": false }),
+                tier => json!({
+                    "destructiveHint": tier == Some(Tier::Delete) || DESTRUCTIVE.contains(&t.name),
+                    "openWorldHint": false,
+                }),
+            };
+            json!({
                 "name": t.name,
                 "description": t.description,
                 "inputSchema": schema::input_schema(&t.fields),
-            });
-            if tier_of(t.name) == Some(Tier::Read) {
-                tool["annotations"] = json!({ "readOnlyHint": true });
-            }
-            tool
+                "annotations": annotations,
+            })
         })
         .collect();
     json!({ "tools": listed })
@@ -219,15 +226,21 @@ mod tests {
     }
 
     #[test]
-    fn only_reads_are_annotated_read_only() {
+    fn reads_are_read_only_and_only_deletions_are_destructive() {
         for t in list(&tools_for(&TOOLSETS))["tools"].as_array().unwrap() {
-            let read = t["name"].as_str().unwrap().starts_with("read_");
-            assert_eq!(
-                t["annotations"]["readOnlyHint"] == true,
-                read,
-                "{}",
-                t["name"]
-            );
+            let name = t["name"].as_str().unwrap();
+            let a = &t["annotations"];
+            assert_eq!(a["openWorldHint"], false, "{name}");
+            if name.starts_with("read_") {
+                assert_eq!(a["readOnlyHint"], true, "{name}");
+                assert!(a.get("destructiveHint").is_none(), "{name}");
+            } else {
+                assert!(a.get("readOnlyHint").is_none(), "{name}");
+                let removes = name.starts_with("delete_")
+                    || name == "admin_delete"
+                    || name == "admin_collection_remove";
+                assert_eq!(a["destructiveHint"], removes, "{name}");
+            }
         }
     }
 }

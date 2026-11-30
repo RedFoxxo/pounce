@@ -95,8 +95,8 @@ fn list(
 fn read_card() -> Tool {
     Tool {
         name: "read_card",
-        description: "Read a card by id: state, project, parents, teams, assignments, role efforts, custom fields, tags, description.",
-        fields: vec![id("id")],
+        description: "Read one card: state, parents, assignments, role efforts, custom fields, description. To find cards use read_search; for comments, relations or time, read_comments, read_relations, read_times.",
+        fields: vec![id("id").describe("Card id")],
         handler: handler!(|ctx, args| {
             let card = read_card_raw(ctx, args.id("id"))
                 .await
@@ -299,24 +299,20 @@ async fn search_cards(
 fn read_search() -> Tool {
     Tool {
         name: "read_search",
-        description: "Find cards by name text or #id, type, state, project, assignee and tag; open cards only unless includeClosed.",
+        description: "Find cards by name text or #id, type, state, project, assignee, tag; newest-modified first, with counts per state. Open cards only unless includeClosed or state. For your own cards, read_my_work.",
         fields: vec![
-            text_param("text").describe(
-                "Text in the card name, or a #id (bare digits match the id and the name)",
-            ),
-            text_param("type").describe(
-                "Entity type, e.g. UserStory, Task, Bug, Feature (default: any assignable card)",
-            ),
-            text_param("state").describe("State name, e.g. \"In Progress\""),
+            text_param("text").describe("Name text, or #id (bare digits match id and name)"),
+            text_param("type").describe("Entity type (default: any assignable card)"),
+            text_param("state").describe("State name; also finds closed cards"),
             name_or_id("project")
                 .optional()
                 .describe("Project name, abbreviation or id"),
             name_or_id("assignee")
                 .optional()
-                .describe("Person name, login, email, id, or \"me\""),
-            text_param("tag"),
-            flag("includeClosed"),
-            limit("limit", 50, 1000),
+                .describe("Person, or \"me\""),
+            text_param("tag").describe("Exact tag name"),
+            flag("includeClosed").describe("Also return cards in a final state"),
+            limit("limit", 50, 1000).describe("Max cards (default 50)"),
         ],
         handler: handler!(|ctx, args| {
             let search = SearchArgs {
@@ -338,13 +334,12 @@ fn read_search() -> Tool {
 fn read_my_work() -> Tool {
     Tool {
         name: "read_my_work",
-        description: "Cards assigned to the current user (the token owner), open ones by default, with counts per state.",
+        description: "Cards assigned to you (the token owner), newest-modified first, with counts per state; open only unless includeClosed or state. For someone else's cards, read_search with assignee.",
         fields: vec![
-            text_param("type")
-                .describe("Entity type, e.g. Task or Bug (default: any assignable card)"),
-            text_param("state"),
-            flag("includeClosed"),
-            limit("limit", 100, 1000),
+            text_param("type").describe("Entity type (default: any assignable card)"),
+            text_param("state").describe("State name; also finds closed cards"),
+            flag("includeClosed").describe("Also return cards in a final state"),
+            limit("limit", 100, 1000).describe("Max cards (default 100)"),
         ],
         handler: handler!(|ctx, args| {
             let me = ctx.directory.me().await.map_err(|r| unresolved(&r))?;
@@ -369,13 +364,15 @@ fn read_my_work() -> Tool {
 fn read_states() -> Tool {
     Tool {
         name: "read_states",
-        description: "States of a card's own workflow, or of a type in a project; team workflow states are flagged isTeamWorkflow.",
+        description: "States of a card's workflow (with its current and team states), or of a type in a project; team workflow states flagged isTeamWorkflow. Pass id, or project and type. To move a card, write_set_state.",
         fields: vec![
-            id("id").optional().describe("Card id"),
+            id("id")
+                .optional()
+                .describe("Card id; overrides project and type"),
             name_or_id("project")
                 .optional()
-                .describe("Project (when no card id)"),
-            text_param("type").describe("Entity type (when no card id), e.g. UserStory"),
+                .describe("Project, with type when no id"),
+            text_param("type").describe("Entity type, with project when no id"),
         ],
         handler: handler!(|ctx, args| {
             let s = type_scope(
@@ -466,11 +463,11 @@ fn read_states() -> Tool {
 fn read_people() -> Tool {
     Tool {
         name: "read_people",
-        description: "Find people by name, login or email (every word must match); without a query, everyone active.",
+        description: "Find people by name, login or email (every word must match); without query, everyone active. Answers id, login, email, role. For teams use read_teams.",
         fields: vec![
-            text_param("query"),
-            flag("includeInactive"),
-            limit("limit", 100, 5000),
+            text_param("query").describe("Words in name, login or email"),
+            flag("includeInactive").describe("Also return inactive people"),
+            limit("limit", 100, 5000).describe("Max people (default 100)"),
         ],
         handler: handler!(|ctx, args| {
             let users = ctx
@@ -531,8 +528,11 @@ fn name_query(query: Option<String>) -> Option<String> {
 fn read_teams() -> Tool {
     Tool {
         name: "read_teams",
-        description: "List teams (active by default), optionally filtered by name.",
-        fields: vec![text_param("query"), flag("includeInactive")],
+        description: "List teams with id and name, active only by default, optionally filtered by name. For people use read_people; for a team's sprints, read_iterations.",
+        fields: vec![
+            text_param("query").describe("Part of the team name"),
+            flag("includeInactive").describe("Also return inactive teams"),
+        ],
         handler: handler!(|ctx, args| {
             let teams = ctx
                 .directory
@@ -564,7 +564,7 @@ fn read_teams() -> Tool {
 fn read_roles() -> Tool {
     Tool {
         name: "read_roles",
-        description: "List roles; hasEffort tells whether a role can carry effort.",
+        description: "List roles with id and name; hasEffort tells whether a role can carry effort. Pick roles here for write_assign, write_set_role_effort or write_log_time.",
         fields: Vec::new(),
         handler: handler!(|ctx, args| {
             let roles = ctx
@@ -584,8 +584,11 @@ fn read_roles() -> Tool {
 fn read_projects() -> Tool {
     Tool {
         name: "read_projects",
-        description: "List projects (active by default) with abbreviation and process.",
-        fields: vec![text_param("query"), flag("includeInactive")],
+        description: "List projects with id, name, abbreviation and process, active only by default. For releases and sprints use read_releases and read_iterations.",
+        fields: vec![
+            text_param("query").describe("Part of the name, or exact abbreviation"),
+            flag("includeInactive").describe("Also return inactive projects"),
+        ],
         handler: handler!(|ctx, args| {
             let projects = ctx
                 .directory
@@ -633,11 +636,13 @@ fn dated(raw: &Value) -> Value {
 fn read_releases() -> Tool {
     Tool {
         name: "read_releases",
-        description: "Releases, newest first, optionally for one project.",
+        description: "Releases with dates and current flag, newest first, optionally for one project. For sprints use read_iterations; to set a card's release, write_update_card.",
         fields: vec![
-            name_or_id("project").optional(),
-            flag("currentOnly"),
-            limit("limit", 50, 1000),
+            name_or_id("project")
+                .optional()
+                .describe("Project; omit for all"),
+            flag("currentOnly").describe("Only current releases"),
+            limit("limit", 50, 1000).describe("Max releases (default 50)"),
         ],
         handler: handler!(|ctx, args| {
             let mut where_: Vec<String> = Vec::new();
@@ -675,12 +680,16 @@ fn read_releases() -> Tool {
 fn read_iterations() -> Tool {
     Tool {
         name: "read_iterations",
-        description: "Team or project iterations (sprints), newest first; without team or project, every team's current ones.",
+        description: "Team or project iterations (sprints) with dates, newest first; without either, every team's current one. Team and project together are refused. For releases use read_releases.",
         fields: vec![
-            name_or_id("team").optional(),
-            name_or_id("project").optional(),
-            flag("currentOnly"),
-            limit("limit", 50, 1000),
+            name_or_id("team")
+                .optional()
+                .describe("Team, for team iterations"),
+            name_or_id("project")
+                .optional()
+                .describe("Project, for project iterations"),
+            flag("currentOnly").describe("Only current ones (always on without team or project)"),
+            limit("limit", 50, 1000).describe("Max iterations (default 50)"),
         ],
         handler: handler!(|ctx, args| {
             let team = args.opt_str("team");
@@ -737,12 +746,16 @@ fn read_iterations() -> Tool {
 fn read_custom_field_options() -> Tool {
     Tool {
         name: "read_custom_field_options",
-        description: "Custom fields of a card's type, or of a type in a project, with the allowed dropdown values.",
+        description: "Custom fields of a card's type, or of a type in a project, with type, required flag and allowed dropdown values. Pass id, or project and type. To set values, write_set_custom_fields.",
         fields: vec![
-            id("id").optional(),
-            name_or_id("project").optional(),
-            text_param("type"),
-            text_param("field"),
+            id("id")
+                .optional()
+                .describe("Card id; overrides project and type"),
+            name_or_id("project")
+                .optional()
+                .describe("Project, with type when no id"),
+            text_param("type").describe("Entity type, with project when no id"),
+            text_param("field").describe("One field name or id; omit for all"),
         ],
         handler: handler!(|ctx, args| {
             let s = type_scope(
@@ -799,8 +812,11 @@ fn read_custom_field_options() -> Tool {
 fn read_comments() -> Tool {
     Tool {
         name: "read_comments",
-        description: "Comments on a card as plain text, oldest first, with author and reply parent.",
-        fields: vec![id("id"), limit("limit", 200, 5000)],
+        description: "Comments on a card as plain text, oldest first, with author, date and reply parent; when capped, the newest are kept. To add a comment or reply, use write_comment.",
+        fields: vec![
+            id("id").describe("Card id"),
+            limit("limit", 200, 5000).describe("Max comments, newest kept (default 200)"),
+        ],
         handler: handler!(|ctx, args| {
             let card = args.id("id");
             // Newest first so a cap drops the oldest, then shown oldest first.
@@ -860,8 +876,8 @@ fn relation_end(raw: &Value) -> Value {
 fn read_relations() -> Tool {
     Tool {
         name: "read_relations",
-        description: "Relations of a card in both directions, with the related card.",
-        fields: vec![id("id")],
+        description: "Relations of a card in both directions, with relation type (Dependency, Blocker, ...) and the related card. To add one use write_relate; to remove one, delete_relation.",
+        fields: vec![id("id").describe("Card id")],
         handler: handler!(|ctx, args| {
             let card = args.id("id");
             let include = "[Id,RelationType[Id,Name],Master[Id,Name,EntityType[Name]],Slave[Id,Name,EntityType[Name]]]";
@@ -944,17 +960,21 @@ fn record_entry(r: &Value, backend: &TimeRecordBackend) -> Value {
 fn read_times() -> Tool {
     Tool {
         name: "read_times",
-        description: "Time logged on a card or by a person, optionally between dates, with the total spent.",
+        description: "Time logged on a card or by a person, newest first, optionally between dates, with total spent. Pass id, user, or both. Covers Time entries and time records. To log time, write_log_time.",
         fields: vec![
-            id("id").optional().describe("Card id"),
-            name_or_id("user").optional().describe("Person, or \"me\""),
+            id("id")
+                .optional()
+                .describe("Card id; this or user required"),
+            name_or_id("user")
+                .optional()
+                .describe("Person, or \"me\"; this or id required"),
             field("from", pattern(r"^\d{4}-\d{2}-\d{2}$", None))
                 .optional()
-                .describe("YYYY-MM-DD"),
+                .describe("First day, YYYY-MM-DD"),
             field("to", pattern(r"^\d{4}-\d{2}-\d{2}$", None))
                 .optional()
-                .describe("YYYY-MM-DD"),
-            limit("limit", 500, 5000),
+                .describe("Last day, YYYY-MM-DD"),
+            limit("limit", 500, 5000).describe("Max entries per kind (default 500)"),
         ],
         handler: handler!(|ctx, args| {
             let card = args.opt_id("id");
@@ -1102,8 +1122,8 @@ fn read_times() -> Tool {
 fn read_attachments() -> Tool {
     Tool {
         name: "read_attachments",
-        description: "Attachments of a card with name, size, owner, date and URL. URLs need Basic or cookie auth, not the token.",
-        fields: vec![id("id")],
+        description: "Attachments of a card with name, size, owner, date and URL. URLs need Basic or cookie auth, not the token. To upload, write_attachment.",
+        fields: vec![id("id").describe("Card id")],
         handler: handler!(|ctx, args| {
             let card = args.id("id");
             let options = list(
@@ -1152,9 +1172,9 @@ fn read_attachments() -> Tool {
 fn read_test_plan() -> Tool {
     Tool {
         name: "read_test_plan",
-        description: "A test plan with its test cases and ordered steps, child test plans, and recent runs.",
+        description: "A test plan with its test cases and ordered steps, child plans and recent runs. Get test case ids here for write_test_run; to add cases, write_test_cases.",
         fields: vec![
-            id("id"),
+            id("id").describe("Test plan id"),
             field(
                 "runs",
                 Kind::Num {
@@ -1165,7 +1185,7 @@ fn read_test_plan() -> Tool {
                 },
             )
             .optional()
-            .describe("How many recent runs to include (default 10)"),
+            .describe("Recent runs to include (default 10; 0 for none)"),
         ],
         handler: handler!(|ctx, args| {
             let plan_id = args.id("id");

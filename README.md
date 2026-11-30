@@ -6,6 +6,8 @@
 [![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey)](#install)
 [![License: MIT](https://img.shields.io/github/license/RedFoxxo/pounce)](LICENSE)
 
+[![pounce MCP server](https://glama.ai/mcp/servers/RedFoxxo/pounce/badges/card.svg)](https://glama.ai/mcp/servers/RedFoxxo/pounce)
+
 An MCP server for [Targetprocess](https://www.ibm.com/products/targetprocess): lets AI
 assistants read and manage your cards through the Targetprocess REST API.
 Tested against Targetprocess 2609.2 (Pro edition). Releases are listed in

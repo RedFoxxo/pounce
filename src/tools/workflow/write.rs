@@ -238,13 +238,13 @@ fn flag(name: &'static str) -> Field {
 fn write_set_state() -> Tool {
     Tool {
         name: "write_set_state",
-        description: "Move a card, or one team's state on it, to a state by name or id; reports the parent card's state change.",
+        description: "Move a card, or one team's state on it, to a state; reports the parent card's state change (e.g. a story closing with its last task). For other fields use write_update_card.",
         fields: vec![
-            id("id"),
-            name_or_id("state").describe(r#"State name or id, e.g. "In Progress", "Coded""#),
+            id("id").describe("Card id"),
+            name_or_id("state").describe("State name or id; read_states lists them"),
             name_or_id("team")
                 .optional()
-                .describe("Team whose team state to set"),
+                .describe("Set this team's state on the card instead"),
         ],
         handler: handler!(|ctx, args| { set_state(ctx, args).await }),
     }
@@ -481,13 +481,12 @@ async fn set_state(ctx: &Ctx, args: Args) -> Answer {
 fn write_assign() -> Tool {
     Tool {
         name: "write_assign",
-        description: "Assign a person to a card in a role, adding to existing assignments; reads the assignments back.",
+        description: "Assign a person to a card in a role, keeping other assignments; answers with the card's assignments. To remove one, use write_unassign.",
         fields: vec![
-            id("id"),
+            id("id").describe("Card id"),
             person("user"),
             role("role"),
-            flag("exclusive")
-                .describe("Also remove everyone else in this role; only when explicitly asked"),
+            flag("exclusive").describe("Also remove everyone else in this role; only when asked"),
         ],
         handler: handler!(|ctx, args| { assign(ctx, args).await }),
     }
@@ -604,8 +603,14 @@ async fn assign(ctx: &Ctx, args: Args) -> Answer {
 fn write_unassign() -> Tool {
     Tool {
         name: "write_unassign",
-        description: "Remove one person's assignment from a card; role is required when they hold several.",
-        fields: vec![id("id"), person("user"), role("role").optional()],
+        description: "Remove one person's assignment from a card; others stay. Answers with the remaining assignments. To add one, use write_assign.",
+        fields: vec![
+            id("id").describe("Card id"),
+            person("user"),
+            role("role")
+                .optional()
+                .describe("Required when they hold several roles on the card"),
+        ],
         handler: handler!(|ctx, args| { unassign(ctx, args).await }),
     }
 }
@@ -744,8 +749,8 @@ fn unpersisted_efforts(requests: &[EffortRequest], raw: &Value, label: &str) -> 
 fn write_set_role_effort() -> Tool {
     Tool {
         name: "write_set_role_effort",
-        description: "Set effort per role on a card (never the card total). A task's efforts roll up into its story; both are reported.",
-        fields: vec![id("id"), efforts_field("efforts")],
+        description: "Set effort per role on a card; other roles stay, the card total is their sum. A task's efforts roll up into its story; both are reported. For time spent use write_log_time.",
+        fields: vec![id("id").describe("Card id"), efforts_field("efforts")],
         handler: handler!(|ctx, args| { set_role_effort(ctx, args).await }),
     }
 }
@@ -815,10 +820,11 @@ fn custom_values_json(values: &[CustomFieldValue]) -> Value {
 fn write_set_custom_fields() -> Tool {
     Tool {
         name: "write_set_custom_fields",
-        description: r#"Set custom fields by name, e.g. {"BackEnd":"Done"}; dropdown values are validated first, null clears."#,
+        description: r#"Set custom fields by name, e.g. {"BackEnd":"Done"}; null clears. Dropdown values are checked first (read_custom_field_options). For other fields use write_update_card."#,
         fields: vec![
-            id("id"),
-            field("fields", Kind::Record(Some("give at least one field"))),
+            id("id").describe("Card id"),
+            field("fields", Kind::Record(Some("give at least one field")))
+                .describe("Field name → value; null clears"),
         ],
         handler: handler!(|ctx, args| { set_custom_fields(ctx, args).await }),
     }
@@ -863,11 +869,15 @@ async fn set_custom_fields(ctx: &Ctx, args: Args) -> Answer {
 fn write_team() -> Tool {
     Tool {
         name: "write_team",
-        description: "Add or remove teams on a card (names or ids).",
+        description: "Add or remove teams on a card; answers with its teams and their team states. Removing a team not on the card is refused. For team states use write_set_state with team.",
         fields: vec![
-            id("id"),
-            field("add", list(Kind::NameOrId, None, None)).optional(),
-            field("remove", list(Kind::NameOrId, None, None)).optional(),
+            id("id").describe("Card id"),
+            field("add", list(Kind::NameOrId, None, None))
+                .optional()
+                .describe("Teams to add; give add and/or remove"),
+            field("remove", list(Kind::NameOrId, None, None))
+                .optional()
+                .describe("Teams to remove"),
         ],
         handler: handler!(|ctx, args| { team(ctx, args).await }),
     }
@@ -1262,36 +1272,50 @@ fn shaped_without_description(info: &CardInfo, raw: &Value) -> Value {
 fn write_create_card() -> Tool {
     Tool {
         name: "write_create_card",
-        description: "Create a card under its parent, inheriting the project; replaces default assignees with the requested ones, reports parent changes.",
+        description: "Create a card under a parent, inheriting its project, with people, efforts, teams and custom fields; reports parent changes. Default assignees are always removed. To edit, write_update_card.",
         fields: vec![
-            field("type", nonempty()).describe("Entity type, e.g. UserStory, Task, Bug"),
-            field("name", nonempty()),
-            id("parent").optional().describe(
-                "Parent card id (story for a task, feature for a story, test plan for a test case, ...)",
-            ),
+            field("type", nonempty()).describe("Entity type, e.g. UserStory, Task, Bug, TestCase"),
+            field("name", nonempty()).describe("Card name"),
+            id("parent")
+                .optional()
+                .describe("Parent card id (story for a task, feature for a story, ...)"),
             name_or_id("project")
                 .optional()
-                .describe("Project; defaults to the parent's project"),
-            text_param("description"),
+                .describe("Default: the parent's project, then TP_DEFAULT_PROJECT_ID"),
+            text_param("description").describe("Card description; see format"),
             rich_format_field(),
-            name_or_id("state").optional(),
+            name_or_id("state")
+                .optional()
+                .describe("Initial state; default: the workflow's initial state"),
             field("teams", list(Kind::NameOrId, None, None))
                 .optional()
-                .describe("Teams to assign; TP_DEFAULT_TEAM_ID applies when omitted"),
+                .describe("Default: TP_DEFAULT_TEAM_ID"),
             field(
                 "assignees",
-                list(Kind::Object(vec![person("user"), role("role")]), None, None),
+                list(
+                    Kind::Object(vec![
+                        person("user"),
+                        role("role").describe("Their role on the card"),
+                    ]),
+                    None,
+                    None,
+                ),
             )
-            .optional(),
+            .optional()
+            .describe("Replace the default assignees, even when empty"),
             efforts_field("roleEfforts").optional(),
-            field("tags", list(tag(), None, None)).optional(),
-            field("customFields", Kind::Record(None)).optional(),
-            ref_or_null("release"),
-            ref_or_null("iteration"),
-            ref_or_null("teamIteration"),
-            field("fields", Kind::Record(None)).optional().describe(
-                "Any other settable fields as Targetprocess JSON, validated against the catalog",
-            ),
+            field("tags", list(tag(), None, None))
+                .optional()
+                .describe("Tag names"),
+            field("customFields", Kind::Record(None))
+                .optional()
+                .describe("Custom field name → value; dropdown values are checked"),
+            ref_or_null("release").describe("Release id; null for none"),
+            ref_or_null("iteration").describe("Iteration (sprint) id; null for none"),
+            ref_or_null("teamIteration").describe("Team iteration id; null for none"),
+            field("fields", Kind::Record(None))
+                .optional()
+                .describe("Other fields as Targetprocess JSON; ones with an argument are refused"),
         ],
         handler: handler!(|ctx, args| { create_card(ctx, args).await }),
     }
@@ -1763,26 +1787,32 @@ async fn create_card(ctx: &Ctx, args: Args) -> Answer {
 fn write_update_card() -> Tool {
     Tool {
         name: "write_update_card",
-        description: "Update a card's name, description, tags, release, iteration, parent or other fields; changes are read back.",
+        description: "Update a card's name, description, tags, release, iteration, parent or other fields; the rest stays. State: write_set_state; people: write_assign; efforts: write_set_role_effort; custom fields: write_set_custom_fields; teams: write_team.",
         fields: vec![
-            id("id"),
-            field("name", nonempty()).optional(),
-            text_param("description"),
+            id("id").describe("Card id"),
+            field("name", nonempty())
+                .optional()
+                .describe("New card name"),
+            text_param("description").describe("Replaces the description; see format"),
             rich_format_field(),
             field("tags", list(tag(), None, None))
                 .optional()
-                .describe("Replaces the whole list; use addTags/removeTags to edit it"),
-            field("addTags", list(tag(), None, None)).optional(),
-            field("removeTags", list(nonempty(), None, None)).optional(),
-            ref_or_null("release"),
-            ref_or_null("iteration"),
-            ref_or_null("teamIteration"),
-            id("parent").optional().describe(
-                "New parent card; for a test case, a test plan to ADD it to (existing plans are kept)",
-            ),
-            field("fields", Kind::Record(None)).optional().describe(
-                "Other settable fields; state, people, effort, teams and custom fields have their own tools",
-            ),
+                .describe("Replaces all tags; see addTags/removeTags"),
+            field("addTags", list(tag(), None, None))
+                .optional()
+                .describe("Tags to add"),
+            field("removeTags", list(nonempty(), None, None))
+                .optional()
+                .describe("Tags to remove, case-insensitive"),
+            ref_or_null("release").describe("Release id; null removes it"),
+            ref_or_null("iteration").describe("Iteration (sprint) id; null removes it"),
+            ref_or_null("teamIteration").describe("Team iteration id; null removes it"),
+            id("parent")
+                .optional()
+                .describe("New parent; for a test case, a test plan to add (others kept)"),
+            field("fields", Kind::Record(None))
+                .optional()
+                .describe("Other fields as Targetprocess JSON; those with own tools are refused"),
         ],
         handler: handler!(|ctx, args| { update_card(ctx, args).await }),
     }
@@ -1944,13 +1974,13 @@ async fn update_card(ctx: &Ctx, args: Args) -> Answer {
 fn write_comment() -> Tool {
     Tool {
         name: "write_comment",
-        description: "Add a comment to a card, or reply to one with replyTo.",
+        description: "Add a comment to a card, or a reply with replyTo; answers with the comment id. To read comments, use read_comments.",
         fields: vec![
-            id("id"),
-            field("text", nonempty()),
+            id("id").describe("Card id"),
+            field("text", nonempty()).describe("Comment text; see format"),
             rich_format_field(),
-            id("replyTo").optional(),
-            flag("private"),
+            id("replyTo").optional().describe("Comment id to reply to"),
+            flag("private").describe("Make the comment private"),
         ],
         handler: handler!(|ctx, args| { comment(ctx, args).await }),
     }
@@ -1995,9 +2025,9 @@ async fn comment(ctx: &Ctx, args: Args) -> Answer {
 fn write_log_time() -> Tool {
     Tool {
         name: "write_log_time",
-        description: "Log time spent on a card for a person (default: you, today). Creates a Time entry or a time record, as the process tracks it.",
+        description: "Log time spent on a card (default: you, today) as a Time entry or role time record, as the process tracks it. For planned effort use write_set_role_effort; to list time, read_times.",
         fields: vec![
-            id("id"),
+            id("id").describe("Card id"),
             field(
                 "spent",
                 Kind::Num {
@@ -2006,7 +2036,8 @@ fn write_log_time() -> Tool {
                     min: None,
                     max: Some(1000.0),
                 },
-            ),
+            )
+            .describe("Hours spent"),
             field(
                 "remain",
                 Kind::Num {
@@ -2017,15 +2048,17 @@ fn write_log_time() -> Tool {
                 },
             )
             .optional()
-            .describe("Remaining time to record on the card"),
+            .describe("Remaining time to set on the card"),
             field("date", pattern(r"^\d{4}-\d{2}-\d{2}$", None))
                 .optional()
-                .describe("YYYY-MM-DD; default today in the server's time zone"),
-            text_param("description"),
-            role("role").optional().describe(
-                "Defaults to the person's only role on the card; required when they have none or several",
-            ),
-            person("user").optional(),
+                .describe("YYYY-MM-DD; default today (server time zone)"),
+            text_param("description").describe("What the time was spent on"),
+            role("role")
+                .optional()
+                .describe("Default: their only role on the card; required if none or several"),
+            person("user")
+                .optional()
+                .describe(r#"Person name, login, email, id or "me"; default me"#),
         ],
         handler: handler!(|ctx, args| { log_time(ctx, args).await }),
     }
@@ -2326,14 +2359,16 @@ async fn log_time_record(
 fn write_relate() -> Tool {
     Tool {
         name: "write_relate",
-        description: "Relate two cards (Relation by default; Dependency, Blocker, Link, Duplicate, ...). An identical relation is left alone.",
+        description: "Relate two cards (Relation by default; Dependency, Blocker, Duplicate, ...); an identical relation is left alone. To list them use read_relations; to remove one, delete_relation.",
         fields: vec![
-            id("id"),
-            id("to"),
-            name_or_id("relation").optional(),
+            id("id").describe("Card id"),
+            id("to").describe("Id of the other card"),
+            name_or_id("relation")
+                .optional()
+                .describe(r#"Relation type; default "Relation""#),
             field("direction", Kind::OneOf(&["outbound", "inbound"]))
                 .optional()
-                .describe("outbound (default): id is the master of to; inbound: to is the master"),
+                .describe("outbound (default): id is master of to; inbound: the reverse"),
         ],
         handler: handler!(|ctx, args| { relate(ctx, args).await }),
     }
@@ -2448,8 +2483,14 @@ async fn relate(ctx: &Ctx, args: Args) -> Answer {
 fn write_follow() -> Tool {
     Tool {
         name: "write_follow",
-        description: "Follow (or with unfollow: true, stop following) a card, for yourself or another person.",
-        fields: vec![id("id"), person("user").optional(), flag("unfollow")],
+        description: "Follow a card, or stop following it with unfollow, for you or another person; answers whether they follow it now. Nothing changes if already so.",
+        fields: vec![
+            id("id").describe("Card id"),
+            person("user")
+                .optional()
+                .describe(r#"Person name, login, email, id or "me"; default me"#),
+            flag("unfollow").describe("Stop following instead"),
+        ],
         handler: handler!(|ctx, args| { follow(ctx, args).await }),
     }
 }
@@ -2530,18 +2571,23 @@ async fn follow(ctx: &Ctx, args: Args) -> Answer {
 // ---------------------------------------------------------------- testing
 
 fn write_test_cases() -> Tool {
-    let step = Kind::Object(vec![field("step", nonempty()), text_param("expected")]);
+    let step = Kind::Object(vec![
+        field("step", nonempty()).describe("Action to perform"),
+        text_param("expected").describe("Expected result"),
+    ]);
     let case = Kind::Object(vec![
-        field("name", nonempty()),
-        text_param("description"),
-        field("steps", list(step, None, None)).optional(),
+        field("name", nonempty()).describe("Case name"),
+        text_param("description").describe("Case description"),
+        field("steps", list(step, None, None))
+            .optional()
+            .describe("Steps in order"),
     ]);
     Tool {
         name: "write_test_cases",
-        description: "Create test cases with ordered steps under a test plan; each case is read back.",
+        description: "Create up to 100 test cases with ordered steps under a test plan; each is read back. Refused if testPlan is not a TestPlan. To view use read_test_plan; to record results, write_test_run.",
         fields: vec![
-            id("testPlan"),
-            field("cases", list(case, Some(1), Some(100))),
+            id("testPlan").describe("Test plan id"),
+            field("cases", list(case, Some(1), Some(100))).describe("Test cases to create"),
         ],
         handler: handler!(|ctx, args| { test_cases(ctx, args).await }),
     }
@@ -2669,17 +2715,19 @@ const RUN_STATUSES: [&str; 5] = ["Passed", "Failed", "Blocked", "OnHold", "NotRu
 
 fn write_test_run() -> Tool {
     let result = Kind::Object(vec![
-        id("testCase"),
-        field("status", Kind::OneOf(&RUN_STATUSES)),
-        text_param("comment"),
+        id("testCase").describe("Test case id in this plan"),
+        field("status", Kind::OneOf(&RUN_STATUSES)).describe("Result of the case"),
+        text_param("comment").describe("Note on the result"),
     ]);
     Tool {
         name: "write_test_run",
-        description: "Record a run of a test plan: for each test case id, a status (Passed, Failed, Blocked, OnHold, NotRun) and an optional comment.",
+        description: "Start a run of a test plan and record a status and comment per test case; answers with the run id. Cases outside the plan are refused before the run starts. Cases: read_test_plan.",
         fields: vec![
-            id("testPlan"),
-            text_param("name"),
-            field("results", list(result, None, None)).optional(),
+            id("testPlan").describe("Test plan id"),
+            text_param("name").describe("Run name"),
+            field("results", list(result, None, None))
+                .optional()
+                .describe("One result per test case to record"),
         ],
         handler: handler!(|ctx, args| { test_run(ctx, args).await }),
     }

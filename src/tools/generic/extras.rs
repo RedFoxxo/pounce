@@ -35,29 +35,31 @@ fn ref_name(value: &Value) -> Value {
 fn read_v2_query() -> Tool {
     Tool {
         name: "read_v2_query",
-        description: "Targetprocess v2 query (raw): select, where with and/or, aggregations. v2 omits null fields: absence means null.",
+        description: "Query any entity via the v2 API: select projections, where with and/or, aggregations via result. For simple filters use read_query; for cards, read_search. v2 omits null fields.",
         fields: vec![
             field(
                 "entity",
                 pattern("^[A-Za-z]+$", Some("entity name, e.g. userStory")),
             )
-            .describe("Singular, camelCase: userStory, bug, feature"),
+            .describe("Singular camelCase, e.g. userStory, bug"),
             field("select", string())
                 .optional()
-                .describe("e.g. {id,name,tasks.count as tasks}"),
+                .describe("e.g. {id,name,tasks.count as tasks}; omit for defaults"),
             field("where", string())
                 .optional()
                 .describe("v2 syntax, e.g. (entityState.isFinal==false and project.id==2)"),
             field("result", string())
                 .optional()
-                .describe("Aggregation, e.g. {count:count,effort:sum(effort)}; returns one object"),
+                .describe("Aggregation, e.g. {count:count}; answers one object"),
             field("orderBy", string())
                 .optional()
-                .describe("e.g. \"createDate desc\""),
+                .describe("Sort, e.g. \"createDate desc\""),
             field("filter", string())
                 .optional()
                 .describe("Board filter DSL"),
-            field("includeDeleted", Kind::Bool).optional(),
+            field("includeDeleted", Kind::Bool)
+                .optional()
+                .describe("Include deleted entities"),
             limit("limit", 500, 5000),
         ],
         handler: handler!(|ctx, args| {
@@ -98,9 +100,9 @@ fn read_v2_query() -> Tool {
 fn read_deleted() -> Tool {
     Tool {
         name: "read_deleted",
-        description: "Deleted projects or users, with their delete date (restore: admin_undelete).",
+        description: "List deleted projects or users with their delete date. Restore them with admin_undelete; for active ones use read_projects or read_people.",
         fields: vec![
-            field("kind", Kind::OneOf(&["projects", "users"])),
+            field("kind", Kind::OneOf(&["projects", "users"])).describe("What to list"),
             limit("limit", 500, 5000),
         ],
         handler: handler!(|ctx, args| {
@@ -211,13 +213,15 @@ fn simple_entry(raw: &Value) -> Value {
 fn read_history() -> Tool {
     Tool {
         name: "read_history",
-        description: "Change history of an entity, oldest first: state, effort, release, iteration; full: true for every field change.",
+        description: "Change history of a card or entity, oldest first: state, effort, release, iteration, with who and when; full: true for every field change. For the current state use read_card.",
         fields: vec![
-            id("id"),
+            id("id").describe("Card or entity id"),
             resource()
                 .optional()
-                .describe("Omit for cards; needed for other entities, e.g. Comment"),
-            field("full", Kind::Bool).optional(),
+                .describe("Omit for cards; needed for others, e.g. Comment"),
+            field("full", Kind::Bool)
+                .optional()
+                .describe("Every field change instead of the summary"),
             limit("limit", 200, 5000),
         ],
         handler: handler!(|ctx, args| {
@@ -326,14 +330,20 @@ fn joined(ids: Option<Vec<i64>>) -> Option<String> {
 fn read_context() -> Tool {
     Tool {
         name: "read_context",
-        description: "Targetprocess Context for entities, projects or teams: processes, practices, terms, custom field definitions.",
+        description: "Processes, practices, terminology and custom field definitions for given entities, projects or teams. For allowed custom field values use read_custom_field_options; states, read_states.",
         fields: vec![
             field("ids", list(Kind::Id, None, None))
                 .optional()
                 .describe("Entity ids"),
-            field("projectIds", list(Kind::Id, None, None)).optional(),
-            field("teamIds", list(Kind::Id, None, None)).optional(),
-            field("acid", pattern("^[0-9A-Fa-f]+$", None)).optional(),
+            field("projectIds", list(Kind::Id, None, None))
+                .optional()
+                .describe("Project ids"),
+            field("teamIds", list(Kind::Id, None, None))
+                .optional()
+                .describe("Team ids"),
+            field("acid", pattern("^[0-9A-Fa-f]+$", None))
+                .optional()
+                .describe("Context id (hex) to read"),
         ],
         handler: handler!(|ctx, args| {
             let mut query = Query::new();
@@ -386,8 +396,8 @@ fn conversion(c: &Value) -> Value {
 fn read_conversions() -> Tool {
     Tool {
         name: "read_conversions",
-        description: "Type conversions of a card: its current id if it was converted, and the ids it was converted from.",
-        fields: vec![id("id")],
+        description: "Type conversions of a card (e.g. story to bug): the card it became and the ids it came from. Use it when a card id no longer resolves.",
+        fields: vec![id("id").describe("Card id, current or pre-conversion")],
         handler: handler!(|ctx, args| {
             let id = args.id("id");
             let include = "[Id,FromGeneralID,FromGeneralType[Id,Name],ActualGeneral[Id,Name,EntityType[Name]]]";
@@ -456,10 +466,14 @@ fn storage_path(group: Option<&str>, key: Option<&str>) -> String {
 fn read_storage() -> Tool {
     Tool {
         name: "read_storage",
-        description: "RESTful storage (views, boards, settings): list groups, a group's storages, or one storage by group and key.",
+        description: "Read Targetprocess storage (saved views, boards, settings): the groups, a group's entries, or one entry by group and key. Change it with write_storage or delete_storage.",
         fields: vec![
-            storage_name("group").optional(),
-            storage_name("key").optional(),
+            storage_name("group")
+                .optional()
+                .describe("Storage group; omit to list groups"),
+            storage_name("key")
+                .optional()
+                .describe("Entry key; needs group"),
             field("select", string())
                 .optional()
                 .describe("Storage syntax, e.g. {key,publicData.name}"),
@@ -535,15 +549,21 @@ fn same_json(a: Option<&Value>, b: &Value) -> bool {
 fn write_storage() -> Tool {
     Tool {
         name: "write_storage",
-        description: "Create or merge a storage entry: posted keys are set, other keys kept, null deletes a key. Owner or admin only.",
+        description: "Create or merge a storage entry: given keys set, others kept, null deletes a key. Needs scope, publicData or userData; owner or admin only. Delete entries with delete_storage.",
         fields: vec![
-            storage_name("group"),
+            storage_name("group").describe("Storage group"),
             storage_name("key")
                 .optional()
                 .describe("Omit to let Targetprocess generate one"),
-            field("scope", Kind::OneOf(&["Public", "Private"])).optional(),
-            field("publicData", Kind::Record(None)).optional(),
-            field("userData", Kind::Record(None)).optional(),
+            field("scope", Kind::OneOf(&["Public", "Private"]))
+                .optional()
+                .describe("Entry visibility"),
+            field("publicData", Kind::Record(None))
+                .optional()
+                .describe("Shared keys to set; null deletes a key"),
+            field("userData", Kind::Record(None))
+                .optional()
+                .describe("Per-user keys to set; null deletes a key"),
         ],
         handler: handler!(|ctx, args| {
             let group = args.str("group");
@@ -627,8 +647,11 @@ fn write_storage() -> Tool {
 fn delete_storage() -> Tool {
     Tool {
         name: "delete_storage",
-        description: "Delete one storage entry (owner or admin only).",
-        fields: vec![storage_name("group"), storage_name("key")],
+        description: "Permanently delete one storage entry; nothing is deleted if it cannot be read first. Owner or admin only. To drop single keys use write_storage with null.",
+        fields: vec![
+            storage_name("group").describe("Storage group"),
+            storage_name("key").describe("Entry key"),
+        ],
         handler: handler!(|ctx, args| {
             let group = args.str("group");
             let key = args.str("key");
@@ -682,21 +705,25 @@ fn js_string(value: Option<&Value>) -> String {
 fn write_attachment() -> Tool {
     Tool {
         name: "write_attachment",
-        description: "Upload base64-encoded files to a card and read them back; pounce never reads local files.",
+        description: "Attach base64 files to a card (up to 10, 50 MB each) and report any that did not appear. pounce never reads local files. List attachments with read_attachments.",
         fields: vec![
-            id("id"),
+            id("id").describe("Card id"),
             field(
                 "files",
                 list(
                     Kind::Object(vec![
-                        field("name", crate::schema::nonempty()),
-                        field("contentBase64", crate::schema::nonempty()),
-                        field("mimeType", string()).optional(),
+                        field("name", crate::schema::nonempty()).describe("File name"),
+                        field("contentBase64", crate::schema::nonempty())
+                            .describe("Content, base64-encoded"),
+                        field("mimeType", string())
+                            .optional()
+                            .describe("Default application/octet-stream"),
                     ]),
                     Some(1),
                     Some(10),
                 ),
-            ),
+            )
+            .describe("1–10 files"),
         ],
         handler: handler!(|ctx, args| {
             static BASE64: LazyLock<Regex> =
@@ -826,18 +853,22 @@ fn write_attachment() -> Tool {
 fn admin_undelete() -> Tool {
     Tool {
         name: "admin_undelete",
-        description: "Restore deleted entities by id and entity type; needs an administrator token. Comments cannot be undeleted.",
-        fields: vec![field(
-            "items",
-            list(
-                Kind::Object(vec![
-                    id("id"),
-                    field("entityType", pattern("^[A-Za-z]+$", None)),
-                ]),
-                Some(1),
-                Some(500),
-            ),
-        )],
+        description: "Restore deleted entities by id and type, up to 500; find them with read_deleted. Needs an admin token; use only on explicit request. Comments, milestones and programs cannot be undeleted.",
+        fields: vec![
+            field(
+                "items",
+                list(
+                    Kind::Object(vec![
+                        id("id").describe("Deleted entity id"),
+                        field("entityType", pattern("^[A-Za-z]+$", None))
+                            .describe("Entity type, e.g. Project, UserStory"),
+                    ]),
+                    Some(1),
+                    Some(500),
+                ),
+            )
+            .describe("1–500 entities"),
+        ],
         handler: handler!(|ctx, args| {
             let items = args.opt_list("items").cloned().unwrap_or_default();
             let refused: Vec<&str> = items
