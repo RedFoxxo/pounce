@@ -1487,7 +1487,7 @@
      "type": "result",
      "tool": "write_attachment",
      "isError": true,
-     "text": "MCP error -32602: Input validation error: Invalid arguments for tool write_attachment: Invalid input: expected string, received undefined at files[0].contentBase64"
+     "text": "MCP error -32602: Input validation error: Invalid arguments for tool write_attachment: Invalid input: expected string, received undefined at files[0].contentBase64; Unrecognized key \"path\" at files[0]. Allowed: name, contentBase64, mimeType"
     },
     {
      "type": "call",

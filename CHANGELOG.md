@@ -24,9 +24,22 @@ of memory when idle and 17 MB with the API metadata loaded, instead of about
 - From source: `cargo install pounce-mcp` (the name `pounce` is taken on
   crates.io; the program is still `pounce`). A Dockerfile builds a container
   image.
-- Tools, parameters, descriptions, answers and environment variables are
-  unchanged: `tools/list` is the 1.2.0 list, and the tool calls recorded from
-  the 1.2.0 tests send the same requests and give the same answers.
+- Tool names, parameters and environment variables are unchanged, and the
+  tool calls recorded from the 1.2.0 tests send the same requests and give the
+  same answers, except for the changes below.
+- **Breaking: unknown argument keys are refused.** 1.2.0 dropped them silently,
+  so a misspelt key (`result` for a test step's `expected`) lost its value. The
+  error names the allowed keys and suggests a close one. Free-form maps
+  (`fields`, `customFields`) still take any key.
+- **Changed: `delete_card` reports what happened to the children.** Targetprocess
+  deletes some child cards with their parent (a story's tasks) and keeps others
+  without a parent (a feature's stories). The answer's `children` lists them as
+  `deleted` and `kept` instead of 1.2.0's `hadChildren` counts.
+- A parent state reported as unchanged carries a note: Targetprocess may move it
+  a few seconds after the write.
+- `read_meta` reports the catalog as `live` on Targetprocess 2611 and later,
+  whose `Context/meta` is an HTML page; pounce uses its built-in entry for
+  `Context` alone.
 - `pounce --version` and `pounce --help`.
 - Starts in milliseconds and needs no network until the first tool call (`npx`
   checked the registry on every start).

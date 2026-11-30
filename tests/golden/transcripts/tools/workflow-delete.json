@@ -214,7 +214,7 @@
      "type": "result",
      "tool": "delete_card",
      "isError": false,
-     "text": "{\"deleted\":{\"id\":36406,\"type\":\"Task\",\"name\":\"Task\",\"state\":\"Open\",\"project\":{\"id\":26080,\"name\":\"SBP\"}},\"parent\":{\"id\":36216,\"type\":\"UserStory\",\"name\":\"Story\",\"state\":{\"changed\":false,\"before\":\"In Progress\",\"after\":\"In Progress\"}}}"
+     "text": "{\"deleted\":{\"id\":36406,\"type\":\"Task\",\"name\":\"Task\",\"state\":\"Open\",\"project\":{\"id\":26080,\"name\":\"SBP\"}},\"parent\":{\"id\":36216,\"type\":\"UserStory\",\"name\":\"Story\",\"state\":{\"changed\":false,\"before\":\"In Progress\",\"after\":\"In Progress\",\"note\":\"Targetprocess may still change it a few seconds after the write; read the parent again to be sure\"}}}"
     }
    ]
   },
@@ -382,7 +382,83 @@
       "headers": {
        "content-type": "application/json"
       },
-      "text": "{\"ResourceType\":\"UserStory\",\"Id\":36216,\"Name\":\"Story\",\"Description\":null,\"Tags\":\"\",\"EntityType\":{\"ResourceType\":\"EntityType\",\"Id\":4,\"Name\":\"UserStory\"},\"EntityState\":{\"ResourceType\":\"EntityState\",\"Id\":681,\"Name\":\"Open\"},\"Project\":{\"ResourceType\":\"Project\",\"Id\":26080,\"Name\":\"SBP\",\"Process\":{\"ResourceType\":\"Process\",\"Id\":13}},\"Effort\":0,\"CustomFields\":[{\"Name\":\"BackEnd\",\"Type\":\"DropDown\",\"Value\":\"To Do\"},{\"Name\":\"FrontEnd\",\"Type\":\"DropDown\",\"Value\":\"To Do\"}],\"Assignments\":{\"Items\":[]},\"RoleEfforts\":{\"Items\":[{\"ResourceType\":\"RoleEffort\",\"Id\":50000,\"Effort\":0,\"Role\":{\"ResourceType\":\"Role\",\"Id\":12,\"Name\":\"Designer\"}},{\"ResourceType\":\"RoleEffort\",\"Id\":50001,\"Effort\":0,\"Role\":{\"ResourceType\":\"Role\",\"Id\":13,\"Name\":\"Developer\"}},{\"ResourceType\":\"RoleEffort\",\"Id\":50002,\"Effort\":0,\"Role\":{\"ResourceType\":\"Role\",\"Id\":7,\"Name\":\"Product Owner\"}}]},\"AssignedTeams\":{\"Items\":[]},\"Feature\":null,\"Tasks-Count\":1,\"Comments-Count\":3}"
+      "text": "{\"ResourceType\":\"UserStory\",\"Id\":36216,\"Name\":\"Story\",\"Description\":null,\"Tags\":\"\",\"EntityType\":{\"ResourceType\":\"EntityType\",\"Id\":4,\"Name\":\"UserStory\"},\"EntityState\":{\"ResourceType\":\"EntityState\",\"Id\":681,\"Name\":\"Open\"},\"Project\":{\"ResourceType\":\"Project\",\"Id\":26080,\"Name\":\"SBP\",\"Process\":{\"ResourceType\":\"Process\",\"Id\":13}},\"Effort\":0,\"CustomFields\":[{\"Name\":\"BackEnd\",\"Type\":\"DropDown\",\"Value\":\"To Do\"},{\"Name\":\"FrontEnd\",\"Type\":\"DropDown\",\"Value\":\"To Do\"}],\"Assignments\":{\"Items\":[]},\"RoleEfforts\":{\"Items\":[{\"ResourceType\":\"RoleEffort\",\"Id\":50000,\"Effort\":0,\"Role\":{\"ResourceType\":\"Role\",\"Id\":12,\"Name\":\"Designer\"}},{\"ResourceType\":\"RoleEffort\",\"Id\":50001,\"Effort\":0,\"Role\":{\"ResourceType\":\"Role\",\"Id\":13,\"Name\":\"Developer\"}},{\"ResourceType\":\"RoleEffort\",\"Id\":50002,\"Effort\":0,\"Role\":{\"ResourceType\":\"Role\",\"Id\":7,\"Name\":\"Product Owner\"}}]},\"AssignedTeams\":{\"Items\":[]},\"Feature\":null,\"Tasks-Count\":2,\"Bugs-Count\":1,\"Comments-Count\":3}"
+     }
+    },
+    {
+     "type": "http",
+     "method": "GET",
+     "path": "/api/v1/UserStories/36216/Tasks",
+     "query": [
+      [
+       "format",
+       "json"
+      ],
+      [
+       "include",
+       "[Id,Name]"
+      ],
+      [
+       "take",
+       "500"
+      ],
+      [
+       "skip",
+       "0"
+      ],
+      [
+       "access_token",
+       "test-token-0000"
+      ]
+     ],
+     "headers": {
+      "Accept": "application/json"
+     },
+     "body": null,
+     "response": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json"
+      },
+      "text": "{\"Items\":[{\"ResourceType\":\"Task\",\"Id\":36217,\"Name\":\"Task A\"},{\"ResourceType\":\"Task\",\"Id\":36218,\"Name\":\"Task B\"}]}"
+     }
+    },
+    {
+     "type": "http",
+     "method": "GET",
+     "path": "/api/v1/UserStories/36216/Bugs",
+     "query": [
+      [
+       "format",
+       "json"
+      ],
+      [
+       "include",
+       "[Id,Name]"
+      ],
+      [
+       "take",
+       "500"
+      ],
+      [
+       "skip",
+       "0"
+      ],
+      [
+       "access_token",
+       "test-token-0000"
+      ]
+     ],
+     "headers": {
+      "Accept": "application/json"
+     },
+     "body": null,
+     "response": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json"
+      },
+      "text": "{\"Items\":[{\"ResourceType\":\"Bug\",\"Id\":36219,\"Name\":\"Bug\"}]}"
      }
     },
     {
@@ -442,10 +518,52 @@
      }
     },
     {
+     "type": "http",
+     "method": "GET",
+     "path": "/api/v1/Generals",
+     "query": [
+      [
+       "format",
+       "json"
+      ],
+      [
+       "include",
+       "[Id]"
+      ],
+      [
+       "where",
+       "Id in (36217,36218,36219)"
+      ],
+      [
+       "take",
+       "3"
+      ],
+      [
+       "skip",
+       "0"
+      ],
+      [
+       "access_token",
+       "test-token-0000"
+      ]
+     ],
+     "headers": {
+      "Accept": "application/json"
+     },
+     "body": null,
+     "response": {
+      "status": 200,
+      "headers": {
+       "content-type": "application/json"
+      },
+      "text": "{\"Items\":[{\"ResourceType\":\"General\",\"Id\":36219}]}"
+     }
+    },
+    {
      "type": "result",
      "tool": "delete_card",
      "isError": false,
-     "text": "{\"deleted\":{\"id\":36216,\"type\":\"UserStory\",\"name\":\"Story\",\"state\":\"Open\",\"project\":{\"id\":26080,\"name\":\"SBP\"}},\"hadChildren\":{\"tasks\":1}}"
+     "text": "{\"deleted\":{\"id\":36216,\"type\":\"UserStory\",\"name\":\"Story\",\"state\":\"Open\",\"project\":{\"id\":26080,\"name\":\"SBP\"}},\"children\":{\"deleted\":[{\"id\":36217,\"type\":\"Task\",\"name\":\"Task A\"},{\"id\":36218,\"type\":\"Task\",\"name\":\"Task B\"}],\"kept\":[{\"id\":36219,\"type\":\"Bug\",\"name\":\"Bug\"}],\"keptNote\":\"Targetprocess kept these cards; they no longer have this parent. Delete them separately if they should go.\"}}"
     }
    ]
   },

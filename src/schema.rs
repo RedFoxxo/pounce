@@ -455,10 +455,28 @@ fn check_fields(
             }
         }
     }
+    let known: Vec<&str> = fields.iter().map(|f| f.name).collect();
+    for key in given.keys().filter(|k| !known.contains(&k.as_str())) {
+        let close = crate::catalog::suggestions(key, &known, 1);
+        let hint = match close.first() {
+            Some(name) => format!(" Did you mean \"{name}\"?"),
+            None => String::new(),
+        };
+        let at = if path.is_empty() {
+            String::new()
+        } else {
+            format!(" at {path}")
+        };
+        issues.push(format!(
+            "Unrecognized key \"{key}\"{at}.{hint} Allowed: {}",
+            known.join(", ")
+        ));
+    }
     out
 }
 
-/// Checks `args` against `fields`; unknown keys are dropped. `Err` lists every problem.
+/// Checks `args` against `fields`; unknown keys are refused so a misspelt one is not lost
+/// silently. `Err` lists every problem.
 pub fn validate(fields: &[Field], args: &Value) -> Result<Args, String> {
     let empty = Map::new();
     let given = match args {
@@ -543,5 +561,41 @@ impl Args {
 
     pub fn opt_map(&self, name: &str) -> Option<&Map<String, Value>> {
         self.0.get(name).and_then(Value::as_object)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn steps_tool() -> Vec<Field> {
+        let step = Kind::Object(vec![
+            field("step", nonempty()),
+            field("expected", string()).optional(),
+        ]);
+        vec![
+            field("id", Kind::Id),
+            field("steps", list(step, None, None)),
+        ]
+    }
+
+    #[test]
+    fn refuses_an_unknown_top_level_key() {
+        let e = validate(&steps_tool(), &json!({ "id": 1, "steps": [], "ids": 2 })).unwrap_err();
+        assert_eq!(
+            e,
+            "Unrecognized key \"ids\". Did you mean \"id\"? Allowed: id, steps"
+        );
+    }
+
+    #[test]
+    fn refuses_an_unknown_nested_key_instead_of_dropping_it() {
+        let args = json!({ "id": 1, "steps": [{ "step": "Open", "result": "It opens" }] });
+        let e = validate(&steps_tool(), &args).unwrap_err();
+        assert!(
+            e.contains("Unrecognized key \"result\" at steps[0].")
+                && e.ends_with("Allowed: step, expected"),
+            "{e}"
+        );
     }
 }

@@ -11,7 +11,7 @@ use crate::schema::{Kind, field, string};
 use crate::tools::generic::policy::{WriteOperation, WriteTier, resolve_writable};
 use crate::tools::generic::validate::js_string;
 use crate::tools::params::id;
-use crate::tools::{Tool, failed, handler, invalid, success};
+use crate::tools::{Ctx, Tool, failed, handler, invalid, success};
 
 /// Counts (from read_card) that are child cards of each type. The same
 /// collection means different things per type: a feature's UserStories are its
@@ -28,6 +28,94 @@ fn child_counts(entity_type: &str) -> &'static [&'static str] {
     }
 }
 
+/// Most child cards listed per collection before a delete.
+const MAX_CHILDREN: usize = 500;
+
+const KEPT_NOTE: &str = "Targetprocess kept these cards; they no longer have this parent. Delete them separately if they should go.";
+
+/// The child cards of a card about to be deleted, as `{id, type, name}`, collection by
+/// collection, and the collections that had more than `MAX_CHILDREN`.
+async fn list_children(
+    ctx: &Ctx,
+    path: &str,
+    id: i64,
+    kinds: impl Iterator<Item = &str>,
+) -> Result<(Vec<Value>, Vec<String>), crate::tools::ToolResult> {
+    let mut listed = Vec::new();
+    let mut cut = Vec::new();
+    for kind in kinds {
+        let collection = format!("{}{}", kind[..1].to_uppercase(), &kind[1..]);
+        let options = ListOptions {
+            read: ReadOptions {
+                include: Some("[Id,Name]".into()),
+                ..ReadOptions::default()
+            },
+            limit: Some(MAX_CHILDREN),
+            ..ListOptions::default()
+        };
+        let page = ctx
+            .v1
+            .list(&format!("{path}/{id}/{collection}"), &options)
+            .await
+            .map_err(failed(format!(
+                "Could not list the {collection} of {id}; nothing was deleted"
+            )))?;
+        listed.extend(
+            page.items.iter().map(
+                |c| json!({ "id": num(&c["Id"]), "type": c["ResourceType"], "name": c["Name"] }),
+            ),
+        );
+        if page.truncated {
+            cut.push(collection);
+        }
+    }
+    Ok((listed, cut))
+}
+
+/// Which of the listed children Targetprocess deleted with their parent and which it kept.
+async fn children_after(ctx: &Ctx, listed: Vec<Value>, cut: &[String]) -> Value {
+    let ids: Vec<String> = listed.iter().map(|c| c["id"].to_string()).collect();
+    let options = ListOptions {
+        read: ReadOptions {
+            include: Some("[Id]".into()),
+            ..ReadOptions::default()
+        },
+        where_: Some(format!("Id in ({})", ids.join(","))),
+        limit: Some(listed.len()),
+        ..ListOptions::default()
+    };
+    let still = match ctx.v1.list("Generals", &options).await {
+        Ok(page) => page.items,
+        Err(e) => {
+            return json!({
+                "unchecked": listed,
+                "error": format!("could not check which child cards Targetprocess deleted ({})", e.message),
+            });
+        }
+    };
+    let (kept, deleted): (Vec<Value>, Vec<Value>) = listed
+        .into_iter()
+        .partition(|c| still.iter().any(|s| s["Id"] == c["id"]));
+    let mut out = Map::new();
+    if !cut.is_empty() {
+        out.insert(
+            "partial".into(),
+            json!(format!(
+                "{} had more than {MAX_CHILDREN} cards; only the first {MAX_CHILDREN} of each are listed here",
+                cut.join(", ")
+            )),
+        );
+    }
+    if !deleted.is_empty() {
+        out.insert("deleted".into(), Value::Array(deleted));
+    }
+    if !kept.is_empty() {
+        out.insert("kept".into(), Value::Array(kept));
+        out.insert("keptNote".into(), json!(KEPT_NOTE));
+    }
+    Value::Object(out)
+}
+
 fn delete_card() -> Tool {
     Tool {
         name: "delete_card",
@@ -35,7 +123,7 @@ fn delete_card() -> Tool {
         fields: vec![
             id("id"),
             field("withChildren", Kind::Bool).optional().describe(
-                "Required for a card with child cards (a story's tasks and bugs, a feature's stories, ...): they may be deleted too",
+                "Required for a card with child cards (a story's tasks and bugs, a feature's stories, ...). Targetprocess deletes some with it and keeps others without a parent; the answer lists which",
             ),
         ],
         handler: handler!(|ctx, args| {
@@ -77,6 +165,17 @@ fn delete_card() -> Tool {
                     listed.join(", ")
                 )));
             }
+            let (listed, cut) = if children.is_empty() {
+                (Vec::new(), Vec::new())
+            } else {
+                list_children(
+                    ctx,
+                    &info.resource.path,
+                    info.id,
+                    kinds.iter().copied().filter(|k| children.contains_key(*k)),
+                )
+                .await?
+            };
             let parent_before = parent_snapshot(ctx, raw).await;
 
             ctx.v1
@@ -117,8 +216,8 @@ fn delete_card() -> Tool {
             }
             let mut out = Map::new();
             out.insert("deleted".into(), Value::Object(deleted));
-            if !children.is_empty() {
-                out.insert("hadChildren".into(), Value::Object(children));
+            if !listed.is_empty() {
+                out.insert("children".into(), children_after(ctx, listed, &cut).await);
             }
             if parent_before.is_some()
                 && let Some(change) = parent_change(parent_before.as_ref(), parent_after.as_ref())

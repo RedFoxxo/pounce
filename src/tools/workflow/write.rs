@@ -2675,7 +2675,7 @@ fn write_test_run() -> Tool {
     ]);
     Tool {
         name: "write_test_run",
-        description: "Record a run of a test plan, with a result per test case (Passed, Failed, Blocked, OnHold, NotRun).",
+        description: "Record a run of a test plan: for each test case id, a status (Passed, Failed, Blocked, OnHold, NotRun) and an optional comment.",
         fields: vec![
             id("testPlan"),
             text_param("name"),

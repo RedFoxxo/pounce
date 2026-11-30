@@ -406,7 +406,13 @@ impl Live {
             captured_at: iso_date((self.clock.now_ms)()),
             resources,
         };
-        let source = if loaded.iter().any(|l| l.from_fallback) {
+        // Since Targetprocess 2611, `Context/meta` is an HTML page whatever the format asked:
+        // its snapshot entry is the expected source, not a sign the instance could not be read.
+        let source = if loaded
+            .iter()
+            .zip(&targets)
+            .any(|(l, t)| l.from_fallback && !t.path.eq_ignore_ascii_case("Context"))
+        {
             Source::Snapshot
         } else {
             Source::Live
@@ -940,6 +946,21 @@ pub(crate) mod tests {
             Source::Live
         );
         assert_eq!(index.load(AtomicOrdering::SeqCst), 2);
+    }
+
+    /// Targetprocess 2611 answers `Context/meta` with an HTML page whatever the format asked;
+    /// the snapshot's entry for that one resource does not make the whole catalog a snapshot.
+    #[tokio::test]
+    async fn provider_stays_live_when_only_context_meta_is_unreadable() {
+        let stub = instance().first("/api/v1/Context/meta", || {
+            (
+                200,
+                "<!DOCTYPE html><html><body><h1>Context</h1></body></html>".into(),
+            )
+        });
+        let catalog = provider(&stub).get(&Request::All).await;
+        assert_eq!(catalog.source, Source::Live);
+        assert!(catalog.find("Context").is_some_and(|c| c.available));
     }
 
     #[tokio::test]

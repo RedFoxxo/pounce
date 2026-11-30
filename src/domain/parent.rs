@@ -189,6 +189,9 @@ fn before_after(before: Option<f64>, after: Option<f64>) -> Map<String, Value> {
     out
 }
 
+/// Targetprocess moves a parent's state asynchronously, seconds after a child changes.
+const STATE_NOTE: &str = "Targetprocess may still change it a few seconds after the write; read the parent again to be sure";
+
 impl ParentChange {
     /// `{id, type, name, state: {changed, before, after}, effort, roleEfforts, unknown}`, unknown values left out.
     pub fn to_json(&self) -> Value {
@@ -208,6 +211,9 @@ impl ParentChange {
             }
             if let Some(a) = &s.after {
                 state.insert("after".into(), json!(a));
+            }
+            if !s.changed {
+                state.insert("note".into(), json!(STATE_NOTE));
             }
             out.insert("state".into(), Value::Object(state));
         }

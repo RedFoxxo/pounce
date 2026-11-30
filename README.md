@@ -272,7 +272,9 @@ and operation your instance reports.
 - State changes and new children report the parent card's state before and after.
 - New cards inherit the parent's project. If no project can be resolved, nothing
   is sent.
-- A card with child cards is deleted only with `withChildren: true`.
+- A card with child cards is deleted only with `withChildren: true`. Targetprocess
+  deletes some children with it and keeps others without a parent; the answer
+  lists which were deleted and which were kept.
 - Names are resolved, never guessed: an ambiguous name returns every candidate
   with its id.
 - Time is logged where your process keeps it: standard Time entries, or, on
