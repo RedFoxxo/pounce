@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use http::{Logger, Network};
-use tools::{Clock, TOOLSETS, context};
+use tools::{Clock, context};
 
 const HELP: &str = "pounce: MCP server for Targetprocess, spoken over stdio by an MCP client.
 
@@ -28,7 +28,7 @@ Settings come from the environment:
   TP_TOKEN               a Targetprocess access token (required)
   TP_DEFAULT_PROJECT_ID  project for cards with nothing to inherit one from
   TP_DEFAULT_TEAM_ID     team for new cards when none is given
-  POUNCE_TOOLSETS        cards, raw, admin (default: all three)
+  POUNCE_TOOLSETS        cards, raw, admin, comma-separated (default: cards)
 
 Options:
   --version   print the version
@@ -73,7 +73,7 @@ async fn main() {
     if snapshot {
         return write_snapshot(config, log).await;
     }
-    let sets = config.toolsets.clone().unwrap_or(TOOLSETS.to_vec());
+    let sets = config.exposed_toolsets();
     let tools = Arc::new(tools::tools_for(&sets));
     let ctx = Arc::new(context::context(
         config,

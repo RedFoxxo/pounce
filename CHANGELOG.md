@@ -3,6 +3,15 @@
 Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 `Cargo.toml` and is reported to MCP clients in the server handshake.
 
+## 2.1.0 — 2026-11-30
+
+- **Changed: only the `cards` toolset by default.** With `POUNCE_TOOLSETS` unset
+  or empty, pounce lists the 34 card tools (about 5,900 tokens per request)
+  instead of all 58. To keep the generic and administration tools, set
+  `POUNCE_TOOLSETS=cards,raw,admin`.
+- README rewritten: a quick start, a table per install method and toolset,
+  current upgrade notes, and Targetprocess 2611.4 as the tested version.
+
 ## 2.0.1 — 2026-11-30
 
 - Every tool description says what the tool answers, when to use it and which

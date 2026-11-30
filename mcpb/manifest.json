@@ -86,7 +86,7 @@
     "toolsets": {
       "type": "string",
       "title": "Toolsets",
-      "description": "Tool groups to expose, comma-separated: cards, raw, admin (empty: all three)",
+      "description": "Tool groups to expose, comma-separated: cards, raw, admin (default: cards)",
       "required": false,
       "default": ""
     }

@@ -102,8 +102,8 @@ printf '%s\n' \
   tail -1 | wc -c
 ```
 
-Leave `POUNCE_TOOLSETS` empty for all 58 tools. For 2.0.0 this gives 16,262
-bytes for `cards` and 29,810 for all.
+Set `POUNCE_TOOLSETS=cards,raw,admin` for all 58 tools; unset, pounce lists only
+`cards`. For 2.1.0 this gives 23,504 bytes for `cards` and 40,260 for all.
 
 ## Branches
 
@@ -194,7 +194,7 @@ placeholders; it reaches Targetprocess on the first tool call):
     "TP_TOKEN": { "type": "string", "description": "Your Targetprocess access token" },
     "TP_DEFAULT_PROJECT_ID": { "type": "string", "description": "Project for new cards with no parent to inherit one from" },
     "TP_DEFAULT_TEAM_ID": { "type": "string", "description": "Team for new cards when none is given" },
-    "POUNCE_TOOLSETS": { "type": "string", "description": "Tool groups to expose, comma-separated: cards, raw, admin (empty: all three)" }
+    "POUNCE_TOOLSETS": { "type": "string", "description": "Tool groups to expose, comma-separated: cards, raw, admin (default: cards)" }
   },
   "required": ["TP_BASE_URL", "TP_TOKEN"]
 }

@@ -12,8 +12,8 @@ Goal: **full coverage.** If Targetprocess exposes an operation, pounce can
 perform it. Coverage is achieved in two layers (see "Architecture"), not by
 registering one tool per endpoint.
 
-Status: version 2.0.0 (58 tools in three toolsets), the Rust rewrite of the
-TypeScript 1.2.0 with the same tools and answers. Released as one executable
+Status: version 2.1.0 (58 tools in three toolsets; only `cards` by default), the
+Rust rewrite of the TypeScript 1.2.0 with the same tools. Released as one executable
 (GitHub Release binaries, install scripts, Claude Desktop bundle, crates.io
 `pounce-mcp`); clients run `pounce`. Build, test and release steps are in
 `DEVELOPMENT.md`. See "Status and remaining work" at the end.
@@ -67,8 +67,9 @@ line and every tool result**.
 Every listed tool costs the client context on every request, so tools are
 registered per toolset (`src/tools/mod.rs`): `cards` (layer 2 plus
 `read_history` and `write_attachment`, 34 tools), `raw` (the rest of layer 1,
-18), `admin` (the `admin_` tier, 6). A card tool's error may point to a raw
-tool; say "(raw toolset)" there, since it may not be registered.
+18), `admin` (the `admin_` tier, 6). Only `cards` is registered unless
+`POUNCE_TOOLSETS` names others (`Config::exposed_toolsets`). A card tool's error
+may point to a raw tool; say "(raw toolset)" there, since it may not be registered.
 
 ## Architecture
 

@@ -23,7 +23,7 @@ answer=$(
     printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}'
     printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
     sleep 2
-  } | TP_BASE_URL=https://example.invalid TP_TOKEN=placeholder \
+  } | TP_BASE_URL=https://example.invalid TP_TOKEN=placeholder POUNCE_TOOLSETS=cards,raw,admin \
     /bin/sh "$dir/server/launch.sh"
 )
 tools=$(printf '%s\n' "$answer" | jq -s '[.[] | select(.id == 2)][0].result.tools | length')

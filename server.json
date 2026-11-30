@@ -38,7 +38,7 @@
         },
         {
           "name": "POUNCE_TOOLSETS",
-          "description": "Tool groups to expose, comma-separated: cards, raw, admin (empty: all three)"
+          "description": "Tool groups to expose, comma-separated: cards, raw, admin (default: cards)"
         }
       ]
     }

@@ -14,11 +14,18 @@ pub struct Config {
     pub token: String,
     pub default_project_id: Option<i64>,
     pub default_team_id: Option<i64>,
-    /// Tool groups to expose; every group when unset.
+    /// Tool groups named in `POUNCE_TOOLSETS`; `None` when unset or empty.
     pub toolsets: Option<Vec<Toolset>>,
 }
 
 impl Config {
+    /// The tool groups to register: the ones named, else only `cards`. The
+    /// generic `raw` and `admin` tools are opt-in, so a default setup sends the
+    /// model 34 tools instead of 58.
+    pub fn exposed_toolsets(&self) -> Vec<Toolset> {
+        self.toolsets.clone().unwrap_or(vec![Toolset::Cards])
+    }
+
     /// A configuration for tests that need no environment.
     #[cfg(test)]
     pub fn new(base_url: &str, token: &str) -> Self {
@@ -64,7 +71,7 @@ fn toolsets(env: &HashMap<String, String>, problems: &mut Vec<String>) -> Option
         .collect();
     if names.is_empty() {
         problems.push(format!(
-            "POUNCE_TOOLSETS names no toolset (known: {known}); unset it to register them all"
+            "POUNCE_TOOLSETS names no toolset (known: {known}); unset it for the default, cards"
         ));
         return None;
     }
@@ -251,6 +258,18 @@ mod tests {
         );
         let e = load_config(&env(&[("POUNCE_TOOLSETS", "cards,layer1")])).unwrap_err();
         assert!(e.contains("unknown toolsets: layer1"), "{e}");
+    }
+
+    #[test]
+    fn exposes_only_the_cards_toolset_unless_told_otherwise() {
+        for value in [None, Some(""), Some("  ")] {
+            let pairs: Vec<(&str, &str)> =
+                value.map(|v| ("POUNCE_TOOLSETS", v)).into_iter().collect();
+            let c = load_config(&env(&pairs)).unwrap();
+            assert_eq!(c.exposed_toolsets(), vec![Toolset::Cards], "{value:?}");
+        }
+        let all = load_config(&env(&[("POUNCE_TOOLSETS", "cards,raw,admin")])).unwrap();
+        assert_eq!(all.exposed_toolsets(), TOOLSETS.to_vec());
     }
 
     #[test]

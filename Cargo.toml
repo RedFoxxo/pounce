@@ -2,7 +2,7 @@
 # On crates.io as pounce-mcp (`pounce` is another crate there); the program is still `pounce`.
 name = "pounce-mcp"
 # The one place the version lives: `pounce --version` and `serverInfo.version` read it.
-version = "2.0.1"
+version = "2.1.0"
 edition = "2024"
 rust-version = "1.85"
 description = "MCP server for Targetprocess: read and manage cards by name, with your team rules enforced and every write verified"
