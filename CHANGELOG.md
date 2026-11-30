@@ -3,7 +3,7 @@
 Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 `Cargo.toml` and is reported to MCP clients in the server handshake.
 
-## 2.0.0 — 2026-11-26
+## 2.0.0 — 2026-11-30
 
 The same server, rewritten in Rust: one executable without Node.js, about 7 MB
 of memory when idle and 17 MB with the API metadata loaded, instead of about
