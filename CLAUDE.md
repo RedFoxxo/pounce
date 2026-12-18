@@ -76,7 +76,7 @@ may point to a raw tool; say "(raw toolset)" there, since it may not be register
 ```
 src/
   main.rs              flags (--version, --help, --snapshot), config, context, stdio loop
-  mcp.rs               MCP over stdio by hand: initialize, ping, tools/list, tools/call (concurrent)
+  mcp.rs               MCP over stdio by hand: initialize (2025-11-25 and earlier) or per-request _meta (2026-07-28), server/discover, ping, tools/list, tools/call (concurrent)
   schema.rs            parameter definitions → published JSON schema + argument validation
   config.rs            env loading + validation
   replay.rs            (test) replays tests/golden/transcripts against the tools

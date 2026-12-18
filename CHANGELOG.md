@@ -3,6 +3,14 @@
 Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 `Cargo.toml` and is reported to MCP clients in the server handshake.
 
+## Unreleased
+
+- **MCP 2026-07-28.** Clients of the new stateless revision work: they skip
+  the handshake, name their version in each request's `_meta`, and can ask
+  `server/discover` what the server supports. Clients of 2025-11-25 and
+  earlier keep the `initialize` handshake as before. The server no longer
+  claims `tools.listChanged`, which it never sent.
+
 ## 2.1.0 — 2026-11-30
 
 - **Changed: only the `cards` toolset by default.** With `POUNCE_TOOLSETS` unset
