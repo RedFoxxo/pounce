@@ -1,16 +1,18 @@
 //! MCP over stdio: one JSON-RPC message per line. pounce only serves tools, so it answers
 //! `initialize`, `server/discover`, `ping`, `tools/list` and `tools/call`; tool calls run
-//! concurrently.
+//! concurrently and stop on `notifications/cancelled`.
 //!
 //! Both eras of the protocol are served. A client of 2025-11-25 or earlier opens with
 //! `initialize`; a client of 2026-07-28 or later sends no handshake and names its version in
 //! each request's `_meta`, and gets `resultType`, the server's identity and cache hints back.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
+use tokio::task::AbortHandle;
 
 use crate::tools::{self, Ctx, Tool, ToolResult};
 
@@ -100,6 +102,8 @@ async fn serve_on(
         }
     });
 
+    // The running tool calls by request id, so `notifications/cancelled` can stop one.
+    let running: Arc<Mutex<HashMap<String, AbortHandle>>> = Arc::default();
     let mut lines = BufReader::new(input).lines();
     while let Ok(Some(line)) = lines.next_line().await {
         if line.trim().is_empty() {
@@ -109,6 +113,15 @@ async fn serve_on(
             let _ = out.send(error(Value::Null, -32700, "Parse error"));
             continue;
         };
+        // A cancelled call stops and is not answered (MCP: cancellation).
+        if message.get("method").and_then(Value::as_str) == Some("notifications/cancelled") {
+            if let Some(request_id) = message.get("params").and_then(|p| p.get("requestId"))
+                && let Some(call) = running.lock().unwrap().remove(&request_id.to_string())
+            {
+                call.abort();
+            }
+            continue;
+        }
         // Notifications (no id) and the client's answers (no method) need nothing back.
         let (Some(method), Some(id)) = (
             message.get("method").and_then(Value::as_str),
@@ -185,14 +198,27 @@ async fn serve_on(
                 };
                 let args = params.get("arguments").cloned().unwrap_or(Value::Null);
                 let (ctx, tools, out) = (ctx.clone(), tools.clone(), out.clone());
+                // A panic in one tool answers that call with an error instead of leaving it unanswered.
+                let call =
+                    tokio::spawn(async move { tools::call(&ctx, &tools, &name, &args).await });
+                let key = id.to_string();
+                running
+                    .lock()
+                    .unwrap()
+                    .insert(key.clone(), call.abort_handle());
+                let running = running.clone();
                 tokio::spawn(async move {
-                    // A panic in one tool answers that call with an error instead of leaving it unanswered.
-                    let run =
-                        tokio::spawn(async move { tools::call(&ctx, &tools, &name, &args).await });
-                    let result = run.await.unwrap_or_else(|_| ToolResult {
-                        text: "pounce: internal error".into(),
-                        is_error: true,
-                    });
+                    let outcome = call.await;
+                    running.lock().unwrap().remove(&key);
+                    let result = match outcome {
+                        Ok(result) => result,
+                        // Cancelled by the client: no answer.
+                        Err(e) if e.is_cancelled() => return,
+                        Err(_) => ToolResult {
+                            text: "pounce: internal error".into(),
+                            is_error: true,
+                        },
+                    };
                     let result = if modern {
                         stateless(result.to_json())
                     } else {
@@ -233,8 +259,25 @@ mod tests {
         }
     }
 
+    /// An instance that never answers.
+    struct Hang;
+
+    impl Transport for Hang {
+        fn send(
+            &self,
+            _request: Request,
+            _timeout: Duration,
+        ) -> BoxFuture<'_, Result<Response, String>> {
+            Box::pin(std::future::pending())
+        }
+    }
+
     /// Writes `requests`, one per line, and returns the answers in id order.
     async fn exchange(requests: &[Value]) -> Vec<Value> {
+        exchange_with(Box::new(Down), requests).await
+    }
+
+    async fn exchange_with(transport: Box<dyn Transport>, requests: &[Value]) -> Vec<Value> {
         let input: String = requests.iter().map(|r| format!("{r}\n")).collect();
         let config = Config {
             base_url: "https://tp.test".into(),
@@ -247,7 +290,7 @@ mod tests {
         let ctx = Arc::new(context::context(
             config,
             context::Options {
-                transport: Box::new(Down),
+                transport,
                 log: Arc::new(|_| {}),
                 clock: Clock::system(),
                 catalog: Some(Provider::fixed(snapshot())),
@@ -344,5 +387,20 @@ mod tests {
         assert!(answers[0]["result"]["tools"].is_array());
         assert!(answers[0]["result"].get("resultType").is_none());
         assert_eq!(answers[1]["result"], json!({}));
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_call_stops_and_is_not_answered() {
+        let call = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_card","arguments":{"id":1}}});
+        let cancel = json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}});
+        let ping = json!({"jsonrpc":"2.0","id":2,"method":"ping"});
+        let answers = tokio::time::timeout(
+            Duration::from_secs(10),
+            exchange_with(Box::new(Hang), &[call, cancel, ping]),
+        )
+        .await
+        .expect("the cancelled call must stop");
+        assert_eq!(answers.len(), 1);
+        assert_eq!(answers[0]["id"], 2);
     }
 }
