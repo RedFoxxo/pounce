@@ -44,23 +44,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      # Skipped until the first Rust release exists: until then the latest release is a
-      # TypeScript one without pounce-linux-x64, and the scripts would have nothing to download.
-      # Remove this step and the `if`s on it once v2.0.0 is out.
-      - id: release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh release view --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2> /dev/null | grep -qx pounce-linux-x64; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::No release with pounce-linux-x64 yet: the install scripts are not tested."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          fi
       - if: runner.os == 'Linux'
         run: shellcheck install.sh
-      - if: runner.os != 'Windows' && steps.release.outputs.ready == 'true'
+      - if: runner.os != 'Windows'
         run: |
           sh install.sh
           sh install.sh
@@ -68,7 +54,7 @@ jobs:
           case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) grep -qF "$HOME/.local/bin" "$HOME/.profile" ;; esac
           "$HOME/.local/bin/pounce" --version | grep -E '^pounce [0-9]+\.[0-9]+\.[0-9]+$'
       # Windows PowerShell 5.1, as `irm … | iex` runs on a stock Windows.
-      - if: runner.os == 'Windows' && steps.release.outputs.ready == 'true'
+      - if: runner.os == 'Windows'
         shell: powershell
         run: |
           Get-Content -Raw install.ps1 | Invoke-Expression

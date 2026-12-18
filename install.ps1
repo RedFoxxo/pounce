@@ -8,7 +8,7 @@
 # user PATH when it is missing. Running it again updates pounce.
 #
 # Settings (environment):
-#   POUNCE_VERSION          release to install, e.g. 2.0.1 (default: the latest)
+#   POUNCE_VERSION          release to install, e.g. 2.1.0 (default: the latest)
 #   POUNCE_INSTALL_DIR      folder for the program (default: %LOCALAPPDATA%\Programs\pounce)
 #   POUNCE_NO_MODIFY_PATH   1 leaves your PATH alone
 

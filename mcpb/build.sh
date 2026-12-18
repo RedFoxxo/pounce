@@ -31,9 +31,24 @@ cp "$assets/pounce-linux-x64" "$assets/pounce-linux-arm64" "$root/mcpb/launch.sh
 chmod 755 "$stage/server/pounce" "$stage/server/pounce-linux-x64" "$stage/server/pounce-linux-arm64" "$stage/server/launch.sh"
 cp "$root/LICENSE" "$stage/"
 
-# The version, and the tools as the server lists them (tests/golden/ pins that list).
-jq --arg v "$version" --slurpfile golden "$root/tests/golden/tools.json" \
-  '.version = $v | .tools = [$golden[0][] | { name, description }]' \
+# The version, and the tools the bundle lists by default (the cards toolset: the bundle's
+# `toolsets` setting is empty). Taken from a binary that runs here, so the list cannot drift
+# from the server; tests/golden/tools.json holds all three toolsets and must not be used.
+listed=
+for bin in "$assets/pounce-macos-arm64" "$assets/pounce-linux-x64" "$assets/pounce-linux-arm64" "$assets/pounce-macos-x64"; do
+  if "$bin" --version > /dev/null 2>&1; then
+    listed=$(printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' |
+      env -u POUNCE_TOOLSETS TP_BASE_URL=https://example.invalid TP_TOKEN=placeholder "$bin" 2> /dev/null |
+      jq -c '[select(.id == 2).result.tools[] | { name, description }]')
+    break
+  fi
+done
+if [ -z "$listed" ] || [ "$listed" = "[]" ]; then
+  echo "mcpb/build.sh: no binary in $assets runs here, so the tool list cannot be read" >&2
+  exit 1
+fi
+jq --arg v "$version" --argjson tools "$listed" \
+  '.version = $v | .tools = $tools' \
   "$root/mcpb/manifest.json" > "$stage/manifest.json"
 
 mcpb="npx -y @anthropic-ai/mcpb@2.1.2"

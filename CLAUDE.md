@@ -76,7 +76,7 @@ may point to a raw tool; say "(raw toolset)" there, since it may not be register
 ```
 src/
   main.rs              flags (--version, --help, --snapshot), config, context, stdio loop
-  mcp.rs               MCP over stdio by hand: initialize (2025-11-25 and earlier) or per-request _meta (2026-07-28), server/discover, ping, tools/list, tools/call (concurrent)
+  mcp.rs               MCP over stdio by hand: initialize (2025-11-25 and earlier) or per-request _meta (2026-07-28), server/discover, ping, tools/list, tools/call (concurrent, stopped by notifications/cancelled)
   schema.rs            parameter definitions → published JSON schema + argument validation
   config.rs            env loading + validation
   replay.rs            (test) replays tests/golden/transcripts against the tools
@@ -135,7 +135,13 @@ tests/golden/          tools.json (the released tools/list) and transcripts/ (re
   Summaries use `Message`; the raw body is always kept.
 - **curl note for manual probing:** pass `-g`. `[...]` in `include` and `{...}` in
   `select` are curl glob patterns and silently mangle the request otherwise.
-- Log method + redacted URL to stderr. stdout belongs to the MCP transport.
+- Idempotent GETs are retried twice on 429/502/503/504 and dropped connections
+  (never on timeouts; `Retry-After` honoured up to 10 s); POST and DELETE are
+  never retried, and the catalog loader leaves retrying to this layer. 401, 403,
+  429 and 5xx messages carry a hint (`status_hint`). v1 lists are deduplicated
+  by `Id` across pages.
+- Log method + redacted URL to stderr (from a separate thread: a full pipe
+  drops lines instead of stalling). stdout belongs to the MCP transport.
 
 ### Layer 1 — generic, catalog-driven tools (full coverage)
 
@@ -145,7 +151,8 @@ time a tool asks for that resource (`ctx.catalog.get(&Request::Names(…))`;
 `Request::All` for `read_meta` without a resource). Loads are single-flight and
 kept for the life
 of the process; a failed one is not kept, so the next call retries, and
-`snapshot.json` stands in meanwhile. A tool must request every resource it
+`snapshot.json` stands in meanwhile for reads; raw writes refuse to run on it
+(`Provider::get_for_write`). A tool must request every resource it
 looks up (`find`/`resource`); `member()` on a resource it already holds needs
 nothing more, and `catalogForBody` loads the types nested in a payload. The
 acceptance test runs once on the real lazy catalog to catch a missed request.
@@ -166,7 +173,9 @@ Four confirmed quirks the loader must handle:
   `/meta` and its collection both return 404. Record such entries as
   unavailable; never fail over one resource.
 - **Some `/meta` is XML only.** `Context/meta` answers XML even with
-  `format=json` and `Accept: application/json` (**live**); the loader parses both.
+  `format=json` and `Accept: application/json` (**live**, TP 2609); on TP 2611
+  it is an HTML page instead, and its snapshot entry is the expected source.
+  The loader parses JSON and XML.
 
 Generic tools validate every call against the catalog **before** sending it:
 unknown resource, unsupported operation, unknown field, or non-settable field is
@@ -179,7 +188,7 @@ rejected with a message listing the valid options.
 | `read_query` | GET a collection with `where`, `include`, `orderBy`, fully paged |
 | `read_collection` | GET a sub-collection, e.g. `UserStories/{id}/Tasks` |
 | `read_v2_query` | v2 query (`select`, `where`, aggregations) |
-| `read_history` | Simple or full change history of any entity; the resource is resolved from the id when omitted, so it also serves cards (see "Confirmed API surface") |
+| `read_history` | Simple or full change history of any entity; the resource is resolved from the id when omitted, so it also serves cards (see "Confirmed API surface"). Registered in the `cards` toolset |
 | `read_context` | `Context` for given entity/project/team ids: processes, practices, terms, custom field definitions |
 | `read_conversions` | `GeneralConversions`: an entity's id before or after a type conversion |
 | `read_deleted` | Deleted projects/users via v2 `includeDeleted=true` |
@@ -189,7 +198,7 @@ rejected with a message listing the valid options.
 | `write_bulk` | Create or update up to 500 entities of one resource in one call |
 | `write_collection_add` | Add an item to a collection with `CanAdd` |
 | `write_storage` | Create/merge a storage entry (merge semantics, see below) |
-| `write_attachment` | Upload files to an entity via `UploadFile.ashx` |
+| `write_attachment` | Upload files to an entity via `UploadFile.ashx`. Registered in the `cards` toolset |
 | `delete_entity` | DELETE an entity (`CanDelete`) |
 | `delete_bulk` | Delete up to 500 entities of one resource by id |
 | `delete_collection_remove` | Remove items from a collection with `CanRemove` |
@@ -291,12 +300,17 @@ takes base64 content only; pounce never reads local files for upload.
 6. **Resolve names; never guess.** Users, roles, teams, states, projects and
    custom field options accept names. Zero matches → error with suggestions.
    Several matches → error listing all candidates with ids. An exact name wins
-   over partial matches; an exact hit on an inactive person or team is refused
+   over partial matches. In writes a single partial match counts only when
+   every word of the input starts a word of the name (`Partial::WordPrefix`:
+   "Ann" is not "Joanna"); reads accept any substring (`Partial::Loose`).
+   Letters with no accent form (`ł`, `ø`, `ß`...) are folded by `norm`; an exact hit on an inactive person or team is refused
    for new assignments but accepted for reads and removals.
 7. **Verify writes.** Every workflow write reads the entity back and reports any
    requested value that did not persist.
 8. **Writes to one card are sequential.** TP recomputes derived fields on every
-   write; parallel writes to one card can lose updates.
+   write; parallel writes to one card can lose updates. `tools::call` takes a
+   per-card lock (`Ctx::lock_cards`) from the card parameters listed in
+   `card_params`: a new write tool that names a card must be added there.
 9. **Collection writes append.** Posting `Assignments`, `AssignedTeams` or
    `TagObjects` adds to what is there. Anything that means "set" or "only" must
    delete the existing items first, and say what it removed.
@@ -326,14 +340,18 @@ takes base64 content only; pounce never reads local files for upload.
   for the same reason: numbers are converted to strings, and the resolvers read
   a digits-only string as an id.
 - `src/tools/mod.rs` (`list`) builds `tools/list` from `src/schema.rs`: no
-  `$schema`, `execution` or default-only keywords, and only reads are annotated
-  (`readOnlyHint`); the other tiers keep the MCP defaults (destructive, open
-  world). `tests/golden/tools.json` pins the result. Measure `tools/list`
+  `$schema`, `execution` or default-only keywords. Every tool is annotated:
+  reads `readOnlyHint`, nothing `openWorldHint`, `destructiveHint` on the
+  `delete_` tier and on the writes that remove or replace data (`DESTRUCTIVE`
+  in `src/tools/mod.rs`), `idempotentHint` on `IDEMPOTENT` ones.
+  `tests/golden/tools.json` pins the result. Measure `tools/list`
   (DEVELOPMENT.md) after changing descriptions or schemas.
 - Keep tool descriptions to one short sentence (about 120 characters): MCP
   clients list them on every request and some cut them at 200. Rules that matter
   before a call go in the parameter they concern (e.g. `exclusive` on
   `write_assign`); side effects are reported in results.
+- A success answer over 100 KB is cut by `respond::cap_response`: a list loses its
+  tail (`truncated`, `truncatedBy: "bytes"`, `shown`), anything else becomes a `preview`.
 - Responses are compact JSON with ids and names; workflow results omit empty and
   null fields (raw tools return Targetprocess's payload as is). HTML descriptions
   are returned as text; write results do not echo a description the caller just
@@ -483,5 +501,6 @@ Remaining:
    fake is part of the replay. Check write changes by hand on a test card, and
    confirm the metadata-inferred write shapes listed under "Confirmed API
    surface" there.
-2. **Memory figures** in README and CHANGELOG are burrow's; measure pounce's
-   before release.
+2. **Memory:** the README quotes about 7 MB idle (measured, Linux release
+   build). The 17 MB "with metadata loaded" in the 2.0.0 changelog entry was
+   not measured for pounce; measure against a live instance before quoting it.

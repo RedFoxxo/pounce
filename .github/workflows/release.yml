@@ -100,6 +100,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # Build provenance attestations for the release files.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -111,14 +114,24 @@ jobs:
           merge-multiple: true
       - name: Start the bundle on Linux
         run: sh mcpb/smoke.sh dist/pounce.mcpb
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum pounce-* pounce.mcpb > SHA256SUMS
+          cat SHA256SUMS
+      # Verify with: gh attestation verify <file> --repo RedFoxxo/pounce
+      - uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: |
+            dist/pounce-*
+            dist/pounce.mcpb
+            dist/SHA256SUMS
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           cd dist
-          sha256sum pounce-* pounce.mcpb > SHA256SUMS
-          cat SHA256SUMS
           # The changelog section of this version, without its heading.
           awk -v v="$VERSION" '$0 ~ "^## " v " " {on=1; next} /^## / {on=0} on' ../CHANGELOG.md > notes.md
           gh release create "v$VERSION" --title "pounce $VERSION" --notes-file notes.md pounce-* pounce.mcpb SHA256SUMS

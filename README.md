@@ -18,7 +18,7 @@ Tested against Targetprocess 2611.4. Releases are listed in
 ## ✨ Why pounce
 
 - 🪶 **One small program.** No Node.js or other runtime; about 7 MB of memory
-  when idle and 17 MB once it has read your instance's API metadata.
+  when idle (Linux).
 - 🗣️ **Works with names, not ids.** "Move #36400 to Coded", "assign Foxxo as
   Developer": names are resolved, and an ambiguous one returns every candidate
   instead of a guess.
@@ -86,6 +86,11 @@ check with `pounce --version`.
 
 For example `curl -fsSL …/install.sh | POUNCE_VERSION=2.1.0 sh`, or in
 PowerShell `$env:POUNCE_VERSION = '2.1.0'` before `irm … | iex`.
+
+🔐 **Verify a download:** every release file is attested by the release
+workflow. With the [GitHub CLI](https://cli.github.com/):
+`gh attestation verify pounce-linux-x64 --repo RedFoxxo/pounce` (the same for
+`pounce.mcpb` and the other files, once downloaded).
 
 ### Claude Desktop
 

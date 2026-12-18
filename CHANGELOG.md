@@ -5,6 +5,41 @@ Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 
 ## Unreleased
 
+- **Cancellation.** `notifications/cancelled` stops the running tool call (a
+  long paged read stops hitting Targetprocess) and sends no answer for it.
+- **Writes to one card are serialized** across concurrent tool calls, so two
+  writes (for example tags and an assignment) cannot lose each other's update.
+- **Answers are cut at 100 KB.** A long list loses items from its end and says
+  so (`truncated: true`, `truncatedBy: "bytes"`, `shown`, `hint`); any other
+  oversized answer becomes a `preview`.
+- **Names in writes are matched by word prefix.** "Ann" no longer resolves to
+  "Joanna" for `write_assign`, `write_unassign`, `write_team`, states, roles,
+  projects and the like; it answers with the close candidates instead. Reads
+  keep the looser match. Letters with no accent form (`ł`, `ø`, `đ`, `ß`, `æ`,
+  `œ`) now match their plain spelling: `Lukasz` finds `Łukasz`.
+- **Transient failures:** GET requests are retried twice on 429, 502, 503, 504
+  or a dropped connection (jittered backoff, `Retry-After` honoured up to
+  10 s); writes are never retried. Connecting times out after 10 s. A 401, 403
+  or 429 says what to check.
+- Raw writes (`write_create`, `write_update`, `write_bulk`, collection tools)
+  refuse to send when the instance's metadata could not be read, instead of
+  validating against the committed snapshot of another instance.
+- A `null` for an optional parameter counts as left out. `from`, `to` and
+  `date` must be real calendar days.
+- Lists are deduplicated by `Id` across pages; `read_search` keeps to its
+  `limit` when the query is a card number.
+- `tools/list` annotations: `write_assign`, `write_unassign`, `write_team`,
+  `write_update_card`, `write_update`, `write_bulk` and `write_storage` are
+  marked destructive; `write_set_state`, `write_set_role_effort` and
+  `write_set_custom_fields` are marked idempotent.
+- Very deeply nested HTML in a description can no longer crash the server;
+  log lines go to stderr from a separate thread, so a client that never reads
+  stderr cannot stall it.
+- The Claude Desktop bundle lists only the default (`cards`) tools in its
+  manifest, not all 58.
+- Release files carry GitHub build provenance attestations
+  (`gh attestation verify <file> --repo RedFoxxo/pounce`).
+
 - **MCP 2026-07-28.** Clients of the new stateless revision work: they skip
   the handshake, name their version in each request's `_meta`, and can ask
   `server/discover` what the server supports. Clients of 2025-11-25 and
@@ -13,7 +48,7 @@ Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 
 ## 2.1.0 — 2026-11-30
 
-- **Changed: only the `cards` toolset by default.** With `POUNCE_TOOLSETS` unset
+- **Breaking: only the `cards` toolset by default.** With `POUNCE_TOOLSETS` unset
   or empty, pounce lists the 34 card tools (about 5,900 tokens per request)
   instead of all 58. To keep the generic and administration tools, set
   `POUNCE_TOOLSETS=cards,raw,admin`.
