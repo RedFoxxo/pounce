@@ -9,7 +9,7 @@ pub mod respond;
 pub mod workflow;
 
 pub use context::{Clock, Ctx};
-pub use respond::{Answer, ToolResult, failed, failure, invalid, success};
+pub use respond::{Answer, ToolResult, cap_response, failed, failure, invalid, success};
 
 use serde_json::{Value, json};
 
@@ -199,9 +199,11 @@ pub async fn call(ctx: &Ctx, tools: &[Tool], name: &str, args: &Value) -> ToolRe
                 .filter_map(|p| args.opt_id(p))
                 .collect();
             let _held = ctx.lock_cards(&cards).await;
-            (tool.handler)(ctx, args)
-                .await
-                .unwrap_or_else(|early| early)
+            cap_response(
+                (tool.handler)(ctx, args)
+                    .await
+                    .unwrap_or_else(|early| early),
+            )
         }
     }
 }
