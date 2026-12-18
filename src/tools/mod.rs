@@ -126,8 +126,27 @@ pub fn tools_for(sets: &[Toolset]) -> Vec<Tool> {
     tools
 }
 
-/// Tools that delete or remove data: marked destructive. Every other write is not.
-const DESTRUCTIVE: [&str; 2] = ["admin_delete", "admin_collection_remove"];
+/// Writes outside the `delete_` tier that can still destroy data: they remove or replace
+/// what is there (an assignment, a team, tags, a field value, a stored key). Every other write
+/// only adds.
+const DESTRUCTIVE: [&str; 9] = [
+    "admin_delete",
+    "admin_collection_remove",
+    "write_assign",
+    "write_unassign",
+    "write_team",
+    "write_update_card",
+    "write_update",
+    "write_bulk",
+    "write_storage",
+];
+
+/// Writes that give the same result when repeated with the same arguments.
+const IDEMPOTENT: [&str; 3] = [
+    "write_set_state",
+    "write_set_role_effort",
+    "write_set_custom_fields",
+];
 
 /// The `tools/list` answer. Every tool says whether it only reads or may destroy
 /// data; none reaches beyond the one Targetprocess instance (not open world).
@@ -137,10 +156,16 @@ pub fn list(tools: &[Tool]) -> Value {
         .map(|t| {
             let annotations = match tier_of(t.name) {
                 Some(Tier::Read) => json!({ "readOnlyHint": true, "openWorldHint": false }),
-                tier => json!({
-                    "destructiveHint": tier == Some(Tier::Delete) || DESTRUCTIVE.contains(&t.name),
-                    "openWorldHint": false,
-                }),
+                tier => {
+                    let mut hints = json!({
+                        "destructiveHint": tier == Some(Tier::Delete) || DESTRUCTIVE.contains(&t.name),
+                        "openWorldHint": false,
+                    });
+                    if IDEMPOTENT.contains(&t.name) {
+                        hints["idempotentHint"] = json!(true);
+                    }
+                    hints
+                }
             };
             json!({
                 "name": t.name,
@@ -260,7 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_are_read_only_and_only_deletions_are_destructive() {
+    fn reads_are_read_only_and_only_removals_and_replacements_are_destructive() {
         for t in list(&tools_for(&TOOLSETS))["tools"].as_array().unwrap() {
             let name = t["name"].as_str().unwrap();
             let a = &t["annotations"];
@@ -270,10 +295,13 @@ mod tests {
                 assert!(a.get("destructiveHint").is_none(), "{name}");
             } else {
                 assert!(a.get("readOnlyHint").is_none(), "{name}");
-                let removes = name.starts_with("delete_")
-                    || name == "admin_delete"
-                    || name == "admin_collection_remove";
+                let removes = name.starts_with("delete_") || DESTRUCTIVE.contains(&name);
                 assert_eq!(a["destructiveHint"], removes, "{name}");
+                assert_eq!(
+                    a.get("idempotentHint").is_some(),
+                    IDEMPOTENT.contains(&name),
+                    "{name}"
+                );
             }
         }
     }
