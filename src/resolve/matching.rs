@@ -93,9 +93,29 @@ pub fn norm(s: &str) -> String {
             out.push(' ');
             space = false;
         }
-        out.push(c);
+        match fold_letter(c) {
+            Some(plain) => out.push_str(plain),
+            None => out.push(c),
+        }
     }
     out
+}
+
+/// Letters that have no Unicode decomposition to strip, so they are folded by hand
+/// (`Łukasz` finds `Lukasz`).
+fn fold_letter(c: char) -> Option<&'static str> {
+    Some(match c {
+        'ł' => "l",
+        'ø' => "o",
+        'đ' | 'ð' => "d",
+        'ß' => "ss",
+        'æ' => "ae",
+        'œ' => "oe",
+        'ħ' => "h",
+        'ı' => "i",
+        'þ' => "th",
+        _ => return None,
+    })
 }
 
 /// JavaScript's `\s`, so trimming and splitting match the TypeScript build.
@@ -155,6 +175,26 @@ fn listed(candidates: &[Candidate]) -> String {
         .join(", ")
 }
 
+/// How a single partial hit is treated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Partial {
+    /// Reads: every word of the input is found somewhere in a key.
+    Loose,
+    /// Writes: every word of the input starts a word of a key, so "Ann" never picks "Joanna".
+    WordPrefix,
+}
+
+impl Partial {
+    fn finds(self, key: &str, word: &str) -> bool {
+        match self {
+            Partial::Loose => key.contains(word),
+            Partial::WordPrefix => key
+                .split([' ', '@', '.', '-', '_'])
+                .any(|part| part.starts_with(word)),
+        }
+    }
+}
+
 /// Resolves a name or numeric id. Never guesses:
 /// - numeric input matches the id exactly;
 /// - otherwise one exact (case/accent-insensitive) match on any key wins;
@@ -162,6 +202,16 @@ fn listed(candidates: &[Candidate]) -> String {
 /// - several matches at the same level → error listing every candidate;
 /// - no match → error with close suggestions.
 pub fn r#match<'a, T>(input: &str, spec: &MatchSpec<T>, items: &[&'a T]) -> Resolved<&'a T> {
+    match_in(Partial::Loose, input, spec, items)
+}
+
+/// [`r#match`] with the partial-match rule `mode`.
+pub fn match_in<'a, T>(
+    mode: Partial,
+    input: &str,
+    spec: &MatchSpec<T>,
+    items: &[&'a T],
+) -> Resolved<&'a T> {
     let raw = js_trim(input);
     if is_digits(raw) {
         return match items.iter().find(|item| same_id(raw, (spec.id)(item))) {
@@ -196,7 +246,7 @@ pub fn r#match<'a, T>(input: &str, spec: &MatchSpec<T>, items: &[&'a T]) -> Reso
         .filter(|(_, ks)| {
             ks.iter()
                 .flatten()
-                .any(|k| words.iter().all(|w| k.contains(w)))
+                .any(|k| words.iter().all(|w| mode.finds(k, w)))
         })
         .map(|(item, _)| *item)
         .collect();
@@ -303,6 +353,7 @@ fn inactive<T>(spec: &MatchSpec<T>, item: &T) -> Box<Unresolved> {
 /// is reported as inactive instead of silently resolving to an active entry
 /// that merely contains the name. Partial matches consider active entries only.
 pub fn match_active<'a, T>(
+    mode: Partial,
     input: &str,
     spec: &MatchSpec<T>,
     items: &[&'a T],
@@ -332,9 +383,9 @@ pub fn match_active<'a, T>(
     }
     let (active, gone): (Vec<&'a T>, Vec<&'a T>) =
         items.iter().copied().partition(|item| is_active(item));
-    let found = r#match(raw, spec, &active);
+    let found = match_in(mode, raw, spec, &active);
     match &found {
-        Err(e) if e.reason == Reason::NotFound => match r#match(raw, spec, &gone) {
+        Err(e) if e.reason == Reason::NotFound => match match_in(mode, raw, spec, &gone) {
             Ok(item) => Err(inactive(spec, item)),
             Err(_) => found,
         },
@@ -349,5 +400,36 @@ mod tests {
     #[test]
     fn norm_folds_case_accents_and_spaces() {
         assert_eq!(norm("  Ńiccolò \t Rossì "), "niccolo rossi");
+    }
+
+    #[test]
+    fn norm_folds_letters_without_a_decomposition() {
+        assert_eq!(norm("Łukasz"), "lukasz");
+        assert_eq!(norm("Żółć"), "zolc");
+        assert_eq!(norm("Søren Đorđe"), "soren dorde");
+        assert_eq!(norm("Straße Æble"), "strasse aeble");
+    }
+
+    #[test]
+    fn a_single_substring_hit_resolves_for_reads_but_not_for_writes() {
+        let people = ["Joanna Kowalska".to_string(), "Piotr Nowak".to_string()];
+        let items: Vec<&String> = people.iter().collect();
+        let spec = MatchSpec {
+            kind: "user",
+            id: &|_: &String| 1,
+            name: &|s: &String| s.clone(),
+            keys: &|s: &String| vec![Some(s.clone())],
+            describe: None,
+        };
+        assert_eq!(
+            match_in(Partial::Loose, "Ann", &spec, &items).unwrap(),
+            "Joanna Kowalska"
+        );
+        let refused = match_in(Partial::WordPrefix, "Ann", &spec, &items).unwrap_err();
+        assert_eq!(refused.reason, Reason::NotFound);
+        assert_eq!(
+            match_in(Partial::WordPrefix, "jo kow", &spec, &items).unwrap(),
+            "Joanna Kowalska"
+        );
     }
 }

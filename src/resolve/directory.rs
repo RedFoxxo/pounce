@@ -9,7 +9,7 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 use tokio::sync::OnceCell;
 
-use super::matching::{MatchSpec, Resolved, Unresolved, r#match, match_active};
+use super::matching::{MatchSpec, Partial, Resolved, Unresolved, match_active, match_in};
 use crate::http::v1::{ListOptions, ReadOptions, V1, v1_string};
 use crate::http::{Query, Res, err};
 use crate::tools::Clock;
@@ -531,7 +531,24 @@ impl Directory {
 
     /// Resolves a person. Inactive people are refused unless `allow_inactive`
     /// (reads, and removing someone who has left).
+    /// A write needs a word-prefix match ([`Partial::WordPrefix`]); reads use [`Self::user_loose`].
     pub async fn user(&self, input: &str, allow_inactive: bool) -> Resolved<TpUser> {
+        self.resolve_user(Partial::WordPrefix, input, allow_inactive)
+            .await
+    }
+
+    /// [`Self::user`] for reads: a single substring hit is enough.
+    pub async fn user_loose(&self, input: &str, allow_inactive: bool) -> Resolved<TpUser> {
+        self.resolve_user(Partial::Loose, input, allow_inactive)
+            .await
+    }
+
+    async fn resolve_user(
+        &self,
+        mode: Partial,
+        input: &str,
+        allow_inactive: bool,
+    ) -> Resolved<TpUser> {
         let users = self
             .users()
             .await
@@ -571,7 +588,7 @@ impl Directory {
         } else {
             &is_active_user
         };
-        match_active(input, &spec, &items, active).cloned()
+        match_active(mode, input, &spec, &items, active).cloned()
     }
 
     pub async fn me(&self) -> Resolved<TpUser> {
@@ -597,7 +614,7 @@ impl Directory {
             describe: None,
         };
         let items: Vec<&TpRole> = roles.iter().collect();
-        r#match(input, &spec, &items).cloned()
+        match_in(Partial::WordPrefix, input, &spec, &items).cloned()
     }
 
     pub async fn team(&self, input: &str, allow_inactive: bool) -> Resolved<TpTeam> {
@@ -618,10 +635,20 @@ impl Directory {
         } else {
             &|t: &TpTeam| t.is_active != Some(false)
         };
-        match_active(input, &spec, &items, active).cloned()
+        match_active(Partial::WordPrefix, input, &spec, &items, active).cloned()
     }
 
+    /// A write needs a word-prefix match ([`Partial::WordPrefix`]); reads use [`Self::project_loose`].
     pub async fn project(&self, input: &str) -> Resolved<TpProject> {
+        self.resolve_project(Partial::WordPrefix, input).await
+    }
+
+    /// [`Self::project`] for reads: a single substring hit is enough.
+    pub async fn project_loose(&self, input: &str) -> Resolved<TpProject> {
+        self.resolve_project(Partial::Loose, input).await
+    }
+
+    async fn resolve_project(&self, mode: Partial, input: &str) -> Resolved<TpProject> {
         let projects = self
             .projects()
             .await
@@ -642,7 +669,7 @@ impl Directory {
             describe: Some(&describe),
         };
         let items: Vec<&TpProject> = projects.iter().collect();
-        r#match(input, &spec, &items).cloned()
+        match_in(mode, input, &spec, &items).cloned()
     }
 
     /// Resolves a state name against one workflow's states: the project workflow
@@ -680,7 +707,7 @@ impl Directory {
             keys: &|x: &TpState| vec![Some(x.name.clone())],
             describe: Some(&describe),
         };
-        r#match(input, &spec, &items).cloned()
+        match_in(Partial::WordPrefix, input, &spec, &items).cloned()
     }
 
     /// States a team's assignment on a card can take: the team's sub-workflow for
@@ -766,7 +793,7 @@ impl Directory {
             describe: Some(&describe),
         };
         let items: Vec<&TpCustomField> = fields.iter().collect();
-        r#match(input, &spec, &items).cloned()
+        match_in(Partial::WordPrefix, input, &spec, &items).cloned()
     }
 }
 
@@ -1164,9 +1191,23 @@ mod tests {
     #[tokio::test]
     async fn reports_ambiguous_partial_roles() {
         let (_, dir) = reference();
-        let r = dir.role("end developer").await.expect_err("ambiguous");
+        let r = dir.role("dev").await.expect_err("ambiguous");
         let names: Vec<String> = r.candidates.into_iter().flatten().map(|c| c.name).collect();
-        assert_eq!(names, ["Backend Developer", "Frontend Developer"]);
+        assert_eq!(
+            names,
+            ["Backend Developer", "Developer", "Frontend Developer"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_write_does_not_guess_from_the_middle_of_a_word() {
+        let (_, dir) = reference();
+        let r = dir
+            .role("end developer")
+            .await
+            .expect_err("no word starts so");
+        assert_eq!(r.reason, crate::resolve::matching::Reason::NotFound);
+        assert!(r.message.contains("Did you mean"), "{}", r.message);
     }
 
     #[tokio::test]

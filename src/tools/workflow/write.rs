@@ -29,7 +29,7 @@ use crate::http::v1::{ListOptions, ReadOptions, WriteOptions};
 use crate::http::{Res, TpErr};
 use crate::resolve::card::{CardInfo, ProjectRef, card_info};
 use crate::resolve::directory::{TpRole, TpState, TpUser, V1Ref, full_name};
-use crate::resolve::matching::{MatchSpec, Resolved, r#match};
+use crate::resolve::matching::{MatchSpec, Partial, Resolved, match_in};
 use crate::schema::{Args, Field, Kind, field, list, nonempty, pattern, string};
 use crate::tools::generic::policy::is_admin_resource;
 use crate::tools::generic::validate::{
@@ -305,7 +305,7 @@ async fn set_state(ctx: &Ctx, args: Args) -> Answer {
                 describe: None,
             };
             let candidates: Vec<&TpState> = states.iter().collect();
-            r#match(&state_input, &spec, &candidates)
+            match_in(Partial::WordPrefix, &state_input, &spec, &candidates)
                 .map_err(|r| unresolved(&r))?
                 .clone()
         };
@@ -2411,7 +2411,7 @@ async fn relate(ctx: &Ctx, args: Args) -> Answer {
             describe: None,
         };
         let candidates: Vec<&Value> = types.items.iter().collect();
-        r#match(&relation, &spec, &candidates)
+        match_in(Partial::WordPrefix, &relation, &spec, &candidates)
             .map_err(|r| unresolved(&r))?
             .clone()
     };

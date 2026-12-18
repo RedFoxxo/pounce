@@ -452,7 +452,7 @@
       "id": 36406,
       "efforts": [
        {
-        "role": "end developer",
+        "role": "dev",
         "effort": 1
        }
       ]
@@ -530,7 +530,7 @@
      "type": "result",
      "tool": "write_set_role_effort",
      "isError": true,
-     "text": "Not sent: \"end developer\" matches 2 roles; pass one id: Backend Developer (1), Frontend Developer (11)."
+     "text": "Not sent: \"dev\" matches 3 roles; pass one id: Backend Developer (1), Developer (13), Frontend Developer (11)."
     }
    ]
   },

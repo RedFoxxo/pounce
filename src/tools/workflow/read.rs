@@ -190,7 +190,7 @@ async fn search_cards(
     if let Some(project) = &args.project {
         let project = ctx
             .directory
-            .project(project)
+            .project_loose(project)
             .await
             .map_err(|r| unresolved(&r))?;
         where_.push(format!("(Project.Id eq {})", project.id));
@@ -208,7 +208,7 @@ async fn search_cards(
                 let user = if a.to_lowercase() == "me" {
                     ctx.directory.me().await
                 } else {
-                    ctx.directory.user(a, true).await
+                    ctx.directory.user_loose(a, true).await
                 };
                 user.map_err(|r| unresolved(&r))?.id
             }
@@ -987,7 +987,7 @@ fn read_times() -> Tool {
                 let found = if user.to_lowercase() == "me" {
                     ctx.directory.me().await
                 } else {
-                    ctx.directory.user(user, true).await
+                    ctx.directory.user_loose(user, true).await
                 };
                 user_id = Some(found.map_err(|r| unresolved(&r))?.id);
             }

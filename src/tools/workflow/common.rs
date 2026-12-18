@@ -64,7 +64,7 @@ pub async fn type_scope(
     let resource = catalog.resource(entity_type).map_err(invalid)?.clone();
     let project = ctx
         .directory
-        .project(project)
+        .project_loose(project)
         .await
         .map_err(|r| unresolved(&r))?;
     let Some(process) = project.process else {
