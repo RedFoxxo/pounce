@@ -153,6 +153,30 @@ pub fn list(tools: &[Tool]) -> Value {
     json!({ "tools": listed })
 }
 
+/// The parameters naming the cards a tool writes to; calls on the same card run one at a time.
+fn card_params(tool: &str) -> &'static [&'static str] {
+    match tool {
+        "write_set_state"
+        | "write_assign"
+        | "write_unassign"
+        | "write_set_role_effort"
+        | "write_set_custom_fields"
+        | "write_team"
+        | "write_comment"
+        | "write_log_time"
+        | "write_follow"
+        | "write_attachment"
+        | "write_update"
+        | "delete_card"
+        | "delete_entity" => &["id"],
+        "write_update_card" => &["id", "parent"],
+        "write_relate" | "delete_relation" => &["id", "to"],
+        "write_create_card" => &["parent"],
+        "write_test_cases" | "write_test_run" => &["testPlan"],
+        _ => &[],
+    }
+}
+
 /// Validates the arguments and runs the tool. Never fails: every outcome is an answer.
 pub async fn call(ctx: &Ctx, tools: &[Tool], name: &str, args: &Value) -> ToolResult {
     let Some(tool) = tools.iter().find(|t| t.name == name) else {
@@ -168,9 +192,17 @@ pub async fn call(ctx: &Ctx, tools: &[Tool], name: &str, args: &Value) -> ToolRe
             ),
             is_error: true,
         },
-        Ok(args) => (tool.handler)(ctx, args)
-            .await
-            .unwrap_or_else(|early| early),
+        Ok(args) => {
+            // Domain rule 8: writes to one card are sequential, also across concurrent calls.
+            let cards: Vec<i64> = card_params(name)
+                .iter()
+                .filter_map(|p| args.opt_id(p))
+                .collect();
+            let _held = ctx.lock_cards(&cards).await;
+            (tool.handler)(ctx, args)
+                .await
+                .unwrap_or_else(|early| early)
+        }
     }
 }
 
@@ -241,6 +273,86 @@ mod tests {
                     || name == "admin_collection_remove";
                 assert_eq!(a["destructiveHint"], removes, "{name}");
             }
+        }
+    }
+
+    mod serialized {
+        use super::super::*;
+        use crate::catalog::{Provider, snapshot};
+        use crate::config::Config;
+        use crate::http::{Request, Response, Transport};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::Duration;
+
+        struct Down;
+
+        impl Transport for Down {
+            fn send(
+                &self,
+                _request: Request,
+                _timeout: Duration,
+            ) -> BoxFuture<'_, Result<Response, String>> {
+                Box::pin(async { Err("down".to_string()) })
+            }
+        }
+
+        static RUNNING: AtomicUsize = AtomicUsize::new(0);
+        static MOST: AtomicUsize = AtomicUsize::new(0);
+
+        /// A write that takes a while and records how many run at once.
+        fn slow_write() -> Tool {
+            Tool {
+                name: "write_update_card",
+                description: "",
+                fields: vec![
+                    crate::tools::params::id("id"),
+                    crate::tools::params::id("other"),
+                ],
+                handler: handler!(|ctx, args| {
+                    let now = RUNNING.fetch_add(1, Ordering::SeqCst) + 1;
+                    MOST.fetch_max(now, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(30)).await;
+                    RUNNING.fetch_sub(1, Ordering::SeqCst);
+                    success(json!({ "ok": true }))
+                }),
+            }
+        }
+
+        fn ctx() -> Ctx {
+            let config = Config {
+                base_url: "https://tp.test".into(),
+                token: "t".into(),
+                default_project_id: None,
+                default_team_id: None,
+                toolsets: None,
+            };
+            context::context(
+                config,
+                context::Options {
+                    transport: Box::new(Down),
+                    log: Arc::new(|_| {}),
+                    clock: Clock::system(),
+                    catalog: Some(Provider::fixed(snapshot())),
+                    settle_delays_ms: vec![0],
+                },
+            )
+        }
+
+        use std::sync::Arc;
+
+        #[tokio::test]
+        async fn writes_to_one_card_run_one_at_a_time_and_other_cards_in_parallel() {
+            let (ctx, tools) = (ctx(), vec![slow_write()]);
+            let call = |id: i64| {
+                let args = json!({ "id": id, "other": 1 });
+                let (ctx, tools) = (&ctx, &tools);
+                async move { call(ctx, tools, "write_update_card", &args).await }
+            };
+            tokio::join!(call(7), call(7), call(7));
+            assert_eq!(MOST.load(Ordering::SeqCst), 1);
+            MOST.store(0, Ordering::SeqCst);
+            tokio::join!(call(1), call(2), call(3));
+            assert_eq!(MOST.load(Ordering::SeqCst), 3);
         }
     }
 }

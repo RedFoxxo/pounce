@@ -1,6 +1,7 @@
 //! Everything a tool handler may use. Built once per server.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use crate::catalog::Provider;
 use crate::config::Config;
@@ -51,6 +52,32 @@ pub struct Ctx {
     /// after creation (live: a default Product Owner appeared after the first check).
     pub settle_delays_ms: Vec<u64>,
     pub clock: Clock,
+    /// One lock per card id: Targetprocess recomputes derived fields on every write, so
+    /// concurrent writes to one card can lose updates (see `tools::call`).
+    card_locks: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
+}
+
+impl Ctx {
+    /// Waits for every card in `ids` (duplicates ignored) and holds them until dropped.
+    /// Locks are taken in id order, so two calls over the same cards cannot deadlock.
+    pub async fn lock_cards(&self, ids: &[i64]) -> Vec<tokio::sync::OwnedMutexGuard<()>> {
+        let mut ids = ids.to_vec();
+        ids.sort_unstable();
+        ids.dedup();
+        let locks: Vec<_> = {
+            let mut map = self.card_locks.lock().unwrap();
+            // Drop the locks nobody holds or waits for, so the map does not grow for ever.
+            map.retain(|_, lock| Arc::strong_count(lock) > 1);
+            ids.iter()
+                .map(|id| map.entry(*id).or_default().clone())
+                .collect()
+        };
+        let mut held = Vec::with_capacity(locks.len());
+        for lock in locks {
+            held.push(lock.lock_owned().await);
+        }
+        held
+    }
 }
 
 pub struct Options {
@@ -82,5 +109,6 @@ pub fn context(config: Config, options: Options) -> Ctx {
         config,
         settle_delays_ms: options.settle_delays_ms,
         clock: options.clock,
+        card_locks: Mutex::default(),
     }
 }
