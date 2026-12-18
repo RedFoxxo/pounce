@@ -679,3 +679,13 @@ async fn adds_a_next_step_to_authentication_and_rate_limit_errors() {
         assert!(e.message.contains(hint), "{}", e.message);
     }
 }
+
+#[test]
+fn v1_string_escapes_quotes_and_backslashes_and_keeps_unicode() {
+    use super::v1::v1_string;
+    assert_eq!(v1_string("it's"), r"'it\'s'");
+    assert_eq!(v1_string(r"a\b"), r"'a\\b'");
+    // A backslash before a quote must not let the quote end the literal.
+    assert_eq!(v1_string(r"\'"), r"'\\\''");
+    assert_eq!(v1_string("Łukasz Żółć"), "'Łukasz Żółć'");
+}
