@@ -6,8 +6,6 @@ Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 ## Unreleased
 
 - MCP layer moved to the shared `mcp-den` crate; no change for clients.
-  (A tool that panics now answers a JSON-RPC internal error instead of a tool
-  error.)
 - **`read_changes`** (cards toolset, 35 tools): what changed since a date or
   time, as compact text grouped by person or card: state moves, new cards, other
   field changes, comments, time logged (`Times` and the custom `TimeRecord`
