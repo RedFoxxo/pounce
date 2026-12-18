@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 `Cargo.toml` and is reported to MCP clients in the server handshake.
 
+## 2.2.1 — 2026-12-18
+
+- The release builds the Claude Desktop bundle again. 2.2.0 was tagged but
+  never published: the bundle step could not run the downloaded binaries to
+  read the tool list. Everything listed under 2.2.0 ships in 2.2.1.
+
 ## 2.2.0 — 2026-12-18
 
 - TLS prefers post-quantum key exchange (X25519MLKEM768) with aws-lc-rs instead of
