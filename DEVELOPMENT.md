@@ -102,8 +102,9 @@ printf '%s\n' \
   tail -1 | wc -c
 ```
 
-Set `POUNCE_TOOLSETS=cards,raw,admin` for all 58 tools; unset, pounce lists only
-`cards`. For 2.1.0 this gives 23,504 bytes for `cards` and 40,260 for all.
+Set `POUNCE_TOOLSETS=cards,raw,admin` for all 59 tools; unset, pounce lists only
+`cards`. With `read_changes` and `dryRun` this gives 26,266 bytes for `cards` and
+43,019 for all (23,504 and 40,260 for 2.1.0).
 
 ## Branches
 

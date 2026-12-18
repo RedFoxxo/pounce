@@ -260,19 +260,19 @@ lists only the `cards` toolset unless `POUNCE_TOOLSETS` names others.
 
 | Toolset | Tools | Cost per request | For |
 |---|---|---|---|
-| `cards` (default) | 34 | about 5,900 tokens | Day-to-day work on cards |
+| `cards` (default) | 35 | about 6,500 tokens | Day-to-day work on cards |
 | `+ raw` | 18 more | | Any resource and operation your instance reports |
 | `+ admin` | 6 more | | Instance configuration, with an administrator token |
-| all three | 58 | about 10,000 tokens | `POUNCE_TOOLSETS=cards,raw,admin` |
+| all three | 59 | about 10,700 tokens | `POUNCE_TOOLSETS=cards,raw,admin` |
 
 <details>
-<summary>🃏 <b>cards</b>: the workflow tools, plus card history and attachments (34)</summary>
+<summary>🃏 <b>cards</b>: the workflow tools, plus card history and attachments (35)</summary>
 
 - 🟢 `read_card`, `read_search`, `read_my_work`, `read_states`, `read_people`,
   `read_teams`, `read_roles`, `read_projects`, `read_releases`,
   `read_iterations`, `read_custom_field_options`, `read_comments`,
   `read_relations`, `read_times`, `read_attachments`, `read_test_plan`,
-  `read_history`
+  `read_history`, `read_changes`
 - 🟡 `write_create_card`, `write_update_card`, `write_set_state`,
   `write_assign`, `write_unassign`, `write_set_role_effort`,
   `write_set_custom_fields`, `write_team`, `write_comment`, `write_log_time`,
@@ -302,6 +302,45 @@ lists only the `cards` toolset unless `POUNCE_TOOLSETS` names others.
   `admin_collection_remove`, `admin_undelete`
 
 </details>
+
+### 🔍 What changed, and what a write would do
+
+`read_changes` answers "what happened since Monday?" in compact text, grouped by
+person (or by card): state moves, new cards, other field changes, comments and
+time logged. Scope it to a project, a team or a person (`"me"` for yourself),
+and page through a long answer with `offset`; every answer ends with the offset
+to continue from and stays under 100 KB.
+
+```
+read_changes {"since": "2025-03-03", "project": "SBP"}
+→ Changes since 2025-03-03 00:00 (project SBP): 3 events
+  == Ann Lee (2)
+  03-03 10:15 UserStory #36406 "Checkout": state → Coded
+  03-03 12:00 UserStory #36406 "Checkout": logged 2h for 2025-03-03
+  == Bo Kim (1)
+  03-04 09:12 Task #36410 "Fix tax": commented: looks good
+```
+
+Targetprocess keeps no dated record of who was assigned or unassigned, so
+assignment changes are not listed. Time entries are read from `Time`; instances
+that log hours in a custom `TimeRecord` type show none. Comments and time under
+a project or team scope cost one extra lookup per 100 cards.
+
+Every card write and delete tool takes `dryRun: true`: pounce resolves names
+and checks everything as it does for a real call, then answers with the requests
+it would have sent and the side effects it predicts, and sends no write.
+
+```
+write_assign {"id": 36216, "user": "Giorgia Rossi", "role": "Developer", "exclusive": true, "dryRun": true}
+→ {"dryRun":true,"note":"Nothing was sent.","wouldSend":[{"method":"DELETE","path":"/api/v1/Assignments/801"},
+   {"method":"POST","path":"/api/v1/Assignments","body":{...}}],"resolved":["user \"Giorgia Rossi\" -> 16 Giorgia Rossi", ...]}
+```
+
+Reads still go to Targetprocess, so resolution is real. Steps after the first
+write depend on Targetprocess's answer (a new card's id, its default
+assignees), so a dry run of `write_create_card` shows the create request and
+says the rest is not simulated. A call that would be refused answers with the
+refusal.
 
 ### 📏 Rules the card tools follow
 

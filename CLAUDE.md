@@ -12,7 +12,7 @@ Goal: **full coverage.** If Targetprocess exposes an operation, pounce can
 perform it. Coverage is achieved in two layers (see "Architecture"), not by
 registering one tool per endpoint.
 
-Status: version 2.1.0 (58 tools in three toolsets; only `cards` by default), the
+Status: version 2.1.0 (59 tools in three toolsets; only `cards` by default), the
 Rust rewrite of the TypeScript 1.2.0 with the same tools. Released as one executable
 (GitHub Release binaries, install scripts, Claude Desktop bundle, crates.io
 `pounce-mcp`); clients run `pounce`. Build, test and release steps are in
@@ -66,7 +66,7 @@ line and every tool result**.
 
 Every listed tool costs the client context on every request, so tools are
 registered per toolset (`src/tools/mod.rs`): `cards` (layer 2 plus
-`read_history` and `write_attachment`, 34 tools), `raw` (the rest of layer 1,
+`read_history`, `read_changes` and `write_attachment`, 35 tools), `raw` (the rest of layer 1,
 18), `admin` (the `admin_` tier, 6). Only `cards` is registered unless
 `POUNCE_TOOLSETS` names others (`Config::exposed_toolsets`). A card tool's error
 may point to a raw tool; say "(raw toolset)" there, since it may not be registered.
@@ -87,6 +87,7 @@ src/
     v1.rs              REST v1: get / list (auto-paging) / create / update / bulk / delete / collection remove
     v2.rs              REST v2 and history v2 queries (read-only, auto-paging)
     redact.rs          token redaction
+    dry_run.rs         dryRun: records POST/DELETE instead of sending (task-local)
   catalog/
     loader.rs          index scan, JSON/XML /meta, history probing
     mod.rs             lookups, suggestions, lazy Provider with snapshot fallback
@@ -101,7 +102,7 @@ src/
   format/              dates, html (HTML ↔ text), shape (response shaping)
   tools/
     mod.rs             toolsets, tier check, MCP annotations, compact tools/list, call
-    context.rs, respond.rs, params.rs (shared parameters)
+    context.rs, respond.rs, params.rs (shared parameters), dry_run.rs (dryRun answers)
     generic/           layer 1: read, write (+ admin), extras (v2, history, storage,
                        attachments, undelete), validate (catalog payload checks), policy (admin gating)
     workflow/          layer 2: read, write, delete, common
@@ -238,6 +239,7 @@ the domain rules. Prefer them; layer 1 is the escape hatch.
 | `read_custom_field_options` | Custom fields of a card's type (or project + type) with their allowed dropdown values |
 | `read_comments`, `read_relations`, `read_times`, `read_attachments` | Per card (history: layer 1 `read_history`) |
 | `read_test_plan` | Test plan with its test cases and steps; test runs |
+| `read_changes` | What changed in a window (history rows, comments, time), grouped by person or card, paged, text (`domain/changes.rs`, `workflow/changes.rs`) |
 
 **Write**
 
@@ -318,6 +320,14 @@ takes base64 content only; pounce never reads local files for upload.
     warning (or `unknown`) instead of a verdict. If a multi-step write fails
     partway, list what was already done. A write with no response (timeout) has
     an unknown outcome: say so rather than implying nothing happened.
+11. **Dry run holds writes back in one place.** Every card write and delete tool
+    takes `dryRun: true` (added to the cards toolset's `write_`/`delete_` tools in
+    `tools::group`, not per tool). `tools::call` runs the handler inside
+    `http::dry_run::record`; `Http::request` records each POST/DELETE there and
+    answers with an echo instead of sending it, GETs go out. `resolve` notes each
+    name it resolves. Nothing in a handler may bypass `Http::request` or spawn a
+    task (the recorder is task-local). The replay test sends every recorded write
+    call as a dry run and fails if a write reaches the transport.
 
 ## Tool conventions
 
