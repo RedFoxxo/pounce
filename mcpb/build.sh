@@ -35,7 +35,8 @@ cp "$root/LICENSE" "$stage/"
 # `toolsets` setting is empty). Taken from a binary that runs here, so the list cannot drift
 # from the server; tests/golden/tools.json holds all three toolsets and must not be used.
 listed=
-for bin in "$assets/pounce-macos-arm64" "$assets/pounce-linux-x64" "$assets/pounce-linux-arm64" "$assets/pounce-macos-x64"; do
+# The staged copies: they have execute bits, which downloaded release artifacts lose.
+for bin in "$stage/server/pounce" "$stage/server/pounce-linux-x64" "$stage/server/pounce-linux-arm64"; do
   if "$bin" --version > /dev/null 2>&1; then
     listed=$(printf '%s\n' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' |
       env -u POUNCE_TOOLSETS TP_BASE_URL=https://example.invalid TP_TOKEN=placeholder "$bin" 2> /dev/null |
