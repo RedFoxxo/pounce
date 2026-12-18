@@ -5,6 +5,9 @@ Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 
 ## Unreleased
 
+- TLS prefers post-quantum key exchange (X25519MLKEM768) with aws-lc-rs instead of
+  ring. The Linux x86_64 release binary grows from 7.6 MB to 9.8 MB (7,637,624 to
+  9,786,800 bytes).
 - MCP layer moved to the shared `mcp-den` crate; no change for clients.
 - **`read_changes`** (cards toolset, 35 tools): what changed since a date or
   time, as compact text grouped by person or card: state moves, new cards, other

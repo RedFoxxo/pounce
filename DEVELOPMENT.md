@@ -145,7 +145,9 @@ conditions.
 The asset names (`pounce-linux-x64`, `pounce-linux-arm64`, `pounce-macos-x64`,
 `pounce-macos-arm64`, `pounce-windows-x64.exe`) are a contract with
 `install.sh` and `install.ps1`: never rename them. Linux builds are static
-(musl), so one file runs on every distribution.
+(musl), so one file runs on every distribution. TLS is aws-lc-rs, which compiles C: the
+musl jobs install `musl-tools` and set `CC_<target>=musl-gcc` (clang with the host's glibc
+headers fails to link), and the Dockerfile's build stage adds `build-base cmake perl`.
 
 ## Directories (Glama)
 

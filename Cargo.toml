@@ -26,10 +26,10 @@ mcp-den = "0.1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 percent-encoding = "2.3"
 regex = "1.13"
-# ring instead of reqwest's default aws-lc-rs: it builds for every release target with
-# nothing but a C compiler (no cmake or NASM), including static musl Linux builds.
+# TLS is rustls with aws-lc-rs, which prefers post-quantum key exchange (X25519MLKEM768).
+# Static musl builds need musl-gcc (see release.yml and the Dockerfile).
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "multipart", "system-proxy"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 # preserve_order: answers keep Targetprocess's and pounce's key order, as JSON.stringify does.
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["rt", "macros", "io-std", "io-util", "sync", "time"] }

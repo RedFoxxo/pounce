@@ -6,7 +6,7 @@
 #   docker run -i --rm -e TP_BASE_URL=https://yourcompany.tpondemand.com \
 #     -e TP_TOKEN pounce
 FROM rust:1-alpine AS build
-RUN apk add --no-cache musl-dev
+RUN apk add --no-cache musl-dev build-base cmake perl
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
