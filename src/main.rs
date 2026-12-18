@@ -67,7 +67,7 @@ async fn main() {
 
     install_tls();
     // stdout belongs to the MCP transport; everything else goes to stderr.
-    let log: Logger = Arc::new(|line| eprintln!("pounce: {line}"));
+    let log = stderr_logger();
     if snapshot {
         return write_snapshot(config, log).await;
     }
@@ -85,6 +85,21 @@ async fn main() {
     ));
     eprintln!("pounce: ready on stdio");
     mcp::serve(ctx, tools).await;
+}
+
+/// Logs to stderr from a thread of its own, so a client that does not read stderr cannot
+/// stall the server: a full queue drops lines, and write errors (a closed pipe) are ignored.
+fn stderr_logger() -> Logger {
+    let (lines, queued) = std::sync::mpsc::sync_channel::<String>(1024);
+    std::thread::spawn(move || {
+        use std::io::Write;
+        for line in queued {
+            let _ = writeln!(std::io::stderr().lock(), "pounce: {line}");
+        }
+    });
+    Arc::new(move |line| {
+        let _ = lines.try_send(line.to_string());
+    })
 }
 
 /// Reads the whole catalog of the configured instance and rewrites the committed snapshot.
