@@ -306,25 +306,31 @@ lists only the `cards` toolset unless `POUNCE_TOOLSETS` names others.
 ### 🔍 What changed, and what a write would do
 
 `read_changes` answers "what happened since Monday?" in compact text, grouped by
-person (or by card): state moves, new cards, other field changes, comments and
-time logged. Scope it to a project, a team or a person (`"me"` for yourself),
-and page through a long answer with `offset`; every answer ends with the offset
-to continue from and stays under 100 KB.
+person (or by card): state moves, new cards, field edits (a description is
+"description edited", never quoted), comments and time logged. It reads the card
+histories, `Comments`, `Times` and, on instances that log hours in a custom
+`TimeRecord` type, those records. Changes by one person to one card within two
+minutes are one line (Targetprocess records many changes twice, and a new card is
+followed by a dump of every field); the same change to many cards at once is one
+line listing them. Fields Targetprocess computes (effort and time totals, the
+dates a state move sets, priority rank, `Parent`) are left out. The answer starts
+with one counts line per person, 40 events per page by default (`limit`), and
+ends with the offset to continue from. Scope it to a project, a team or a person
+(`"me"` for yourself); every answer stays under 100 KB.
 
 ```
 read_changes {"since": "2025-03-03", "project": "SBP"}
-→ Changes since 2025-03-03 00:00 (project SBP): 3 events
+→ Changes since 2025-03-03 00:00 (project SBP): 4 events (1 created, 1 state move, 1 comment, 2h logged, 3 cards)
+  Ann Lee: 2 — 1 state move, 2h logged, 1 card
+  Bo Kim: 2 — 1 created, 1 comment, 2 cards
   == Ann Lee (2)
-  03-03 10:15 UserStory #36406 "Checkout": state → Coded
-  03-03 12:00 UserStory #36406 "Checkout": logged 2h for 2025-03-03
-  == Bo Kim (1)
+  03-03 10:15 UserStory #36406 "Checkout": state → Coded; logged 2h
   03-04 09:12 Task #36410 "Fix tax": commented: looks good
 ```
 
 Targetprocess keeps no dated record of who was assigned or unassigned, so
-assignment changes are not listed. Time entries are read from `Time`; instances
-that log hours in a custom `TimeRecord` type show none. Comments and time under
-a project or team scope cost one extra lookup per 100 cards.
+assignment changes are not listed. Comments and time under a project or team
+scope cost one extra lookup per 100 cards.
 
 Every card write and delete tool takes `dryRun: true`: pounce resolves names
 and checks everything as it does for a real call, then answers with the requests

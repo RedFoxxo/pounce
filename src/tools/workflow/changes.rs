@@ -8,9 +8,10 @@ use super::common::unresolved;
 use super::read::{limit_of, list};
 use crate::catalog::Request;
 use crate::domain::changes::{
-    CardRef, Event, Group, comment_event, history_event, parse_moment, render, server_day,
-    time_event, within,
+    CardRef, Event, Group, collapse_bulk, comment_event, history_event, merge_close, parse_moment,
+    render, server_day, time_event, time_record_event, within,
 };
+use crate::domain::time::time_record_backend;
 use crate::format::html::html_to_text;
 use crate::format::shape::person;
 use crate::http::Res;
@@ -86,7 +87,7 @@ fn read_changes() -> Tool {
                 .optional()
                 .describe("Only this person's changes; \"me\" for yourself"),
             field("groupBy", Kind::OneOf(&["person", "card"])).optional().describe("Default person"),
-            limit("limit", 100, 500).describe("Events per page. Default 100"),
+            limit("limit", 40, 500).describe("Events per page. Default 40"),
             field(
                 "offset",
                 Kind::Num { int: true, positive: false, min: Some(0.0), max: None },
@@ -140,7 +141,7 @@ fn read_changes() -> Tool {
                 Group::Person
             };
             let (page_size, offset) = (
-                limit_of(&args, 100),
+                limit_of(&args, 40),
                 args.opt_num("offset").map_or(0, |n| n as usize),
             );
 
@@ -256,6 +257,52 @@ fn read_changes() -> Tool {
                     warnings.push(format!("time not read: {}", e.message));
                 }
             }
+            // Instances that track time in a custom TimeRecord type (see domain::time).
+            match time_record_backend(ctx).await {
+                Ok(Some(record)) => {
+                    let mut clauses = bounds("CreateDate");
+                    if let Some(u) = user {
+                        clauses.push(format!("(ConnectedUser.Id eq {u})"));
+                    }
+                    let refs: Vec<String> = record
+                        .card_refs
+                        .iter()
+                        .map(|k| format!("{k}[Id,Name]"))
+                        .collect();
+                    let options = list(
+                        Some(clauses.join(" and ")),
+                        &format!(
+                            "[Id,CreateDate,Description,ConnectedUser[Id,FirstName,LastName,Login],{},CustomFields]",
+                            refs.join(",")
+                        ),
+                        Some("CreateDate"),
+                        Some(SOURCE_ROWS),
+                    );
+                    match ctx.v1.list(&record.resource.path, &options).await {
+                        Ok(rows) => {
+                            read_ok += 1;
+                            if rows.truncated {
+                                warnings.push(format!("{} cut at {SOURCE_ROWS} rows; narrow the window or the scope", record.resource.name));
+                            }
+                            times.extend(rows.items.iter().filter_map(|t| {
+                                time_record_event(
+                                    t,
+                                    name_of(&t["ConnectedUser"]),
+                                    &record.hours,
+                                    record.date.as_deref(),
+                                    &record.card_refs,
+                                )
+                            }));
+                        }
+                        Err(e) => {
+                            read_failed += 1;
+                            warnings.push(format!("{} not read: {}", record.resource.name, e.message));
+                        }
+                    }
+                }
+                Ok(None) => {}
+                Err(p) => warnings.push(format!("time records not read: {}", p.message)),
+            }
             if card_scoped {
                 let mut ids: Vec<i64> = comments
                     .iter()
@@ -290,15 +337,20 @@ fn read_changes() -> Tool {
                 });
             }
             within(&mut events, since, until);
+            let mut events = merge_close(events);
+            if group == Group::Person {
+                events = collapse_bulk(events);
+            }
 
             let page = render(&mut events, group, offset, page_size, TEXT_BUDGET);
             let mut text = format!(
-                "Changes since {}{}{}: {} event{}\n",
+                "Changes since {}{}{}: {} event{} ({})\n",
                 since.format("%Y-%m-%d %H:%M"),
                 until.map_or(String::new(), |u| format!(" until {}", u.format("%Y-%m-%d %H:%M"))),
                 if scope.is_empty() { String::new() } else { format!(" ({})", scope.join(", ")) },
                 page.total,
                 if page.total == 1 { "" } else { "s" },
+                page.summary,
             );
             for w in &warnings {
                 text.push_str(&format!("Note: {w}\n"));
@@ -307,6 +359,9 @@ fn read_changes() -> Tool {
                 text.push_str("Nothing changed in this window.\n");
             } else if offset >= page.total {
                 text.push_str(&format!("offset {offset} is past the last event ({}).\n", page.total));
+            }
+            if offset == 0 {
+                text.push_str(&page.overview);
             }
             text.push_str(&page.text);
             if let Some(next) = page.next {
@@ -431,7 +486,7 @@ mod tests {
                     // before the window: the server's day is wider than asked, the rows are cut exactly
                     history(7, (1, "Ann"), "2025-02-28T22:00:00+01:00", Some("Old")),
                 ])
-            } else if url.contains("Histories?") {
+            } else if url.contains("Histories?") || url.contains("/CustomFields?") {
                 items(vec![])
             } else if url.contains("/Comments?") {
                 items(vec![json!({
@@ -466,7 +521,7 @@ mod tests {
             "{}",
             result.text
         );
-        assert!(lines[0].ends_with(": 4 events"), "{}", lines[0]);
+        assert!(lines[0].contains(": 4 events ("), "{}", lines[0]);
         let text = &result.text;
         assert!(text.contains("== Ann Lee (2)"), "{text}");
         assert!(
@@ -474,7 +529,7 @@ mod tests {
             "{text}"
         );
         assert!(
-            text.contains("03-01 12:00 UserStory #7 \"Card 7\": logged 2h for 2025-03-01"),
+            text.contains("03-01 12:00 UserStory #7 \"Card 7\": logged 2h"),
             "{text}"
         );
         assert!(text.contains("== Bo Lee (2)"), "{text}");
@@ -482,6 +537,47 @@ mod tests {
         assert!(
             !text.contains("Old"),
             "a row before the window was kept: {text}"
+        );
+    }
+
+    #[test]
+    fn time_logged_as_time_records_shows_next_to_time_entries() {
+        let route: Route = Box::new(|url| {
+            if url.contains("/CustomFields?") && url.contains("TimeRecord") {
+                items(vec![
+                    json!({ "Id": 1, "Name": "Hours", "FieldType": "Number" }),
+                    json!({ "Id": 2, "Name": "Date", "FieldType": "Date" }),
+                ])
+            } else if url.contains("/TimeRecords?") {
+                items(vec![json!({
+                    "Id": 3, "CreateDate": "2025-03-01T13:00:00+01:00", "Description": "fix",
+                    "ConnectedUser": { "Id": 2, "FirstName": "Bo", "LastName": "Lee" },
+                    "Bug": { "Id": 8, "Name": "Card 8" },
+                    "CustomFields": [
+                        { "Name": "Hours", "Value": 3.0 },
+                        { "Name": "Date", "Value": "2025-03-01T00:00:00+01:00" }
+                    ]
+                })])
+            } else {
+                items(vec![])
+            }
+        });
+        let (result, seen) = run(
+            route,
+            json!({ "since": WINDOW, "until": "2025-03-02T00:00:00+01:00" }),
+        );
+        assert!(
+            result
+                .text
+                .contains("03-01 13:00 Bug #8 \"Card 8\": logged 3h: fix"),
+            "{}",
+            result.text
+        );
+        assert!(result.text.contains("3h logged"), "{}", result.text);
+        assert!(
+            seen.iter().any(|u| u.contains("/TimeRecords?")
+                && u.contains("(CreateDate gte '2025-02-28')")),
+            "{seen:?}"
         );
     }
 
@@ -579,7 +675,7 @@ mod tests {
                                 i + 1,
                                 (1, "Ann"),
                                 &format!("2025-03-01T10:{:02}:00+01:00", i),
-                                Some("Done"),
+                                Some(&format!("S{i}")),
                             )
                         })
                         .collect(),
@@ -590,7 +686,7 @@ mod tests {
         });
         let (first, _) = run(route, json!({ "since": WINDOW, "limit": 10 }));
         assert!(first.text.contains(": 25 events"), "{}", first.text);
-        assert_eq!(first.text.matches("state → Done").count(), 10);
+        assert_eq!(first.text.matches("state → S").count(), 10);
         assert!(
             first
                 .text
@@ -608,7 +704,7 @@ mod tests {
                                 i + 1,
                                 (1, "Ann"),
                                 &format!("2025-03-01T10:{:02}:00+01:00", i),
-                                Some("Done"),
+                                Some(&format!("S{i}")),
                             )
                         })
                         .collect(),
@@ -618,7 +714,7 @@ mod tests {
             }
         });
         let (last, _) = run(route, json!({ "since": WINDOW, "limit": 10, "offset": 20 }));
-        assert_eq!(last.text.matches("state → Done").count(), 5);
+        assert_eq!(last.text.matches("state → S").count(), 5);
         assert!(
             last.text.contains("== Ann Lee (25, continued)"),
             "{}",
@@ -638,7 +734,7 @@ mod tests {
                                 i + 1,
                                 (1, "Ann"),
                                 "2025-03-01T10:00:00+01:00",
-                                Some("Done"),
+                                Some(&format!("S{i}")),
                             );
                             row["Name"] = json!("x".repeat(60));
                             row

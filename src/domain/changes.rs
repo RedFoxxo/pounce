@@ -4,6 +4,8 @@
 use chrono::{DateTime, Days, FixedOffset, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
 use serde_json::Value;
 
+use crate::format::html::html_to_text;
+
 /// The card an event is about.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CardRef {
@@ -12,12 +14,112 @@ pub struct CardRef {
     pub name: String,
 }
 
+/// One thing that happened to a card.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Part {
+    /// The card was created, in this state when known.
+    Created(Option<String>),
+    State(String),
+    /// A move in the team's own workflow.
+    TeamState(String),
+    /// A field edit, e.g. `Release → Sprint 4` or `description edited`.
+    Edit(String),
+    Comment(String),
+    /// Hours logged, with where and why (`for 2025-03-01: pairing`), possibly empty.
+    Logged(f64, String),
+}
+
+/// Everything one person did to one card (or, for a bulk change, to several) within moments.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Event {
     pub at: DateTime<FixedOffset>,
     pub who: String,
     pub card: Option<CardRef>,
-    pub text: String,
+    /// Further cards that got the same change at the same time (see `collapse_bulk`).
+    pub also: Vec<CardRef>,
+    pub parts: Vec<Part>,
+}
+
+impl Event {
+    fn new(at: DateTime<FixedOffset>, who: String, card: Option<CardRef>, part: Part) -> Event {
+        Event {
+            at,
+            who,
+            card,
+            also: Vec::new(),
+            parts: vec![part],
+        }
+    }
+
+    /// The change as one line of text.
+    pub fn text(&self) -> String {
+        let created = self.parts.iter().find_map(|p| match p {
+            Part::Created(state) => Some(state),
+            _ => None,
+        });
+        let states: Vec<&str> = self
+            .parts
+            .iter()
+            .filter_map(|p| match p {
+                Part::State(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .collect();
+        let mut out: Vec<String> = Vec::new();
+        if let Some(initial) = created {
+            // What follows a creation within moments is Targetprocess filling the card in.
+            match states.last().copied().or(initial.as_deref()) {
+                Some(s) => out.push(format!("created, state {s}")),
+                None => out.push("created".to_string()),
+            }
+        } else if !states.is_empty() {
+            out.push(format!("state → {}", states.join(" → ")));
+        }
+        for part in &self.parts {
+            match part {
+                Part::TeamState(s) if created.is_none() && !states.contains(&s.as_str()) => {
+                    out.push(format!("team state → {s}"));
+                }
+                Part::Edit(e) if created.is_none() => out.push(e.clone()),
+                _ => {}
+            }
+        }
+        for part in &self.parts {
+            match part {
+                Part::Comment(c) => out.push(format!("commented: {c}")),
+                Part::Logged(hours, detail) => {
+                    let hours = (hours * 100.0).round() / 100.0;
+                    out.push(match detail {
+                        d if d.is_empty() => format!("logged {hours}h"),
+                        d if d.starts_with(':') => format!("logged {hours}h{d}"),
+                        d => format!("logged {hours}h {d}"),
+                    });
+                }
+                _ => {}
+            }
+        }
+        out.join("; ")
+    }
+
+    /// Whether the line shows a field edit or a team state move.
+    fn has_edit(&self) -> bool {
+        let created = self.parts.iter().any(|p| matches!(p, Part::Created(_)));
+        let moved = |s: &String| {
+            self.parts
+                .iter()
+                .any(|p| matches!(p, Part::State(state) if state == s))
+        };
+        !created
+            && self.parts.iter().any(|p| match p {
+                Part::Edit(_) => true,
+                Part::TeamState(s) => !moved(s),
+                _ => false,
+            })
+    }
+
+    fn cards(&self) -> usize {
+        usize::from(self.card.is_some()) + self.also.len()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,8 +197,10 @@ fn one_line(text: &str, max: usize) -> String {
     }
 }
 
-/// Fields Targetprocess flags on nearly every change; not worth a line.
-const NOISE: [&str; 8] = [
+/// Fields that say nothing a reader wants: Targetprocess's own bookkeeping, and what it computes
+/// from other changes (effort and time totals, the dates a state move sets, the priority rank).
+/// `Parent` carries no value on these histories; it is flagged on nearly every change.
+const NOISE: [&str; 26] = [
     "EntityState",
     "LastEditor",
     "LastCommentDate",
@@ -105,11 +209,41 @@ const NOISE: [&str; 8] = [
     "CreateDate",
     "CreateDateOffset",
     "EntityType",
+    "Effort",
+    "EffortCompleted",
+    "EffortToDo",
+    "TimeSpent",
+    "TimeRemain",
+    "StartDate",
+    "EndDate",
+    "LastStateChangeDate",
+    "NumericPriority",
+    "IsReplied",
+    "Owner",
+    "WorkflowTeam",
+    "ExtendedState",
+    "Build",
+    "IterationGoal",
+    "CurrentUserStory",
+    "TeamState",
+    "Parent",
 ];
+
+/// A row that flags this many fields (or the card's type) is Targetprocess writing every field of
+/// a new card, not a person editing.
+const DUMP_FIELDS: usize = 20;
 
 fn shown_value(value: &Value) -> Option<String> {
     match value {
-        Value::String(s) if !s.is_empty() => Some(one_line(s, 40)),
+        Value::String(s) if !s.is_empty() => {
+            let day = s.get(..10).filter(|_| {
+                s.len() > 10
+                    && s.as_bytes()[4] == b'-'
+                    && s.as_bytes()[10] == b'T'
+                    && s[..4].bytes().all(|b| b.is_ascii_digit())
+            });
+            Some(day.map_or_else(|| one_line(s, 40), str::to_string))
+        }
         Value::Number(n) => Some(n.to_string()),
         Value::Bool(b) => Some(b.to_string()),
         _ => None,
@@ -125,12 +259,9 @@ pub fn history_event(entry: &Value, card: CardRef) -> Option<Event> {
         .unwrap_or("someone")
         .to_string();
     let state = entry["values"]["EntityState"].as_str();
-    let mut parts: Vec<String> = Vec::new();
+    let mut parts: Vec<Part> = Vec::new();
     if entry["modification"] == "Add" {
-        parts.push(match state {
-            Some(s) => format!("created, state {s}"),
-            None => "created".to_string(),
-        });
+        parts.push(Part::Created(state.map(str::to_string)));
     } else {
         let changed: Vec<&str> = entry["changed"]
             .as_array()
@@ -138,27 +269,32 @@ pub fn history_event(entry: &Value, card: CardRef) -> Option<Event> {
             .flatten()
             .filter_map(Value::as_str)
             .collect();
+        if changed.contains(&"EntityType") || changed.len() >= DUMP_FIELDS {
+            return None;
+        }
         if changed.contains(&"EntityState") {
             parts.push(match state {
-                Some(s) => format!("state → {s}"),
-                None => "state changed".to_string(),
+                Some(s) => Part::State(s.to_string()),
+                None => Part::Edit("state changed".to_string()),
             });
         }
-        let others: Vec<String> = changed
-            .iter()
-            .filter(|c| !NOISE.contains(c))
-            .map(|c| match entry["values"].get(*c).and_then(shown_value) {
-                Some(v) => format!("{c} → {v}"),
-                None => (*c).to_string(),
-            })
-            .collect();
-        if !others.is_empty() {
-            let more = others.len().saturating_sub(5);
-            let mut line = others[..others.len() - more].join(", ");
-            if more > 0 {
-                line.push_str(&format!(", +{more} more"));
-            }
-            parts.push(line);
+        if let Some(Value::String(team_state)) = entry["values"].get("TeamState") {
+            parts.push(Part::TeamState(team_state.clone()));
+        }
+        for field in changed.iter().filter(|c| !NOISE.contains(c)) {
+            let value = entry["values"].get(*field);
+            parts.push(Part::Edit(match (*field, value) {
+                ("Description", _) => "description edited".to_string(),
+                (_, Some(v)) => match shown_value(v) {
+                    Some(v) => format!("{field} → {v}"),
+                    None if v.is_null() => format!("{field} cleared"),
+                    None => (*field).to_string(),
+                },
+                (_, None) => (*field).to_string(),
+            }));
+        }
+        if let Some(Value::String(parent)) = entry["values"].get("Parent") {
+            parts.push(Part::Edit(format!("Parent → {}", one_line(parent, 40))));
         }
     }
     if parts.is_empty() {
@@ -168,7 +304,8 @@ pub fn history_event(entry: &Value, card: CardRef) -> Option<Event> {
         at,
         who,
         card: Some(card),
-        text: parts.join("; "),
+        also: Vec::new(),
+        parts,
     })
 }
 
@@ -185,31 +322,157 @@ fn card_of(general: &Value) -> Option<CardRef> {
 
 /// A new comment: `plain` is its text without markup.
 pub fn comment_event(raw: &Value, author: String, plain: &str) -> Option<Event> {
-    Some(Event {
-        at: when(&raw["CreateDate"])?,
-        who: author,
-        card: card_of(&raw["General"]),
-        text: format!("commented: {}", one_line(plain, 120)),
-    })
+    Some(Event::new(
+        when(&raw["CreateDate"])?,
+        author,
+        card_of(&raw["General"]),
+        Part::Comment(one_line(plain, 60)),
+    ))
+}
+
+fn logged_detail(day: Option<&str>, note: Option<&str>, at: DateTime<FixedOffset>) -> String {
+    let mut detail = String::new();
+    if let Some(day) = day
+        .filter(|d| d.len() >= 10)
+        .map(|d| &d[..10])
+        .filter(|d| *d != at.format("%Y-%m-%d").to_string())
+    {
+        detail.push_str(&format!("for {day}"));
+    }
+    let note = html_to_text(note);
+    if !note.trim().is_empty() {
+        detail.push_str(&format!(": {}", one_line(&note, 40)));
+    }
+    detail
 }
 
 /// Time logged (`Time`, by the moment it was logged).
 pub fn time_event(raw: &Value, who: String) -> Option<Event> {
     let at = when(&raw["CreateDate"]).or_else(|| when(&raw["Date"]))?;
-    let hours = raw["Spent"].as_f64().unwrap_or(0.0);
-    let mut text = format!("logged {}h", (hours * 100.0).round() / 100.0);
-    if let Some(day) = raw["Date"].as_str().filter(|d| d.len() >= 10) {
-        text.push_str(&format!(" for {}", &day[..10]));
-    }
-    if let Some(note) = raw["Description"].as_str().filter(|d| !d.trim().is_empty()) {
-        text.push_str(&format!(": {}", one_line(note, 80)));
-    }
-    Some(Event {
+    let detail = logged_detail(raw["Date"].as_str(), raw["Description"].as_str(), at);
+    Some(Event::new(
         at,
         who,
-        card: card_of(&raw["Assignable"]),
-        text,
-    })
+        card_of(&raw["Assignable"]),
+        Part::Logged(raw["Spent"].as_f64().unwrap_or(0.0), detail),
+    ))
+}
+
+/// Time logged as the instance's custom `TimeRecord` type: `hours` and `date` name its custom
+/// fields; `card_refs` are the card references it can carry, most specific first (the kind of
+/// card is the reference's name).
+pub fn time_record_event(
+    raw: &Value,
+    who: String,
+    hours: &str,
+    date: Option<&str>,
+    card_refs: &[String],
+) -> Option<Event> {
+    let at = when(&raw["CreateDate"])?;
+    let field = |name: &str| {
+        raw["CustomFields"]
+            .as_array()?
+            .iter()
+            .find(|f| f["Name"].as_str() == Some(name))
+            .map(|f| f["Value"].clone())
+    };
+    let spent = match field(hours)? {
+        Value::Number(n) => n.as_f64()?,
+        Value::String(s) => s.trim().parse().ok()?,
+        _ => return None,
+    };
+    let day = date.and_then(field);
+    let card = card_refs.iter().find_map(|kind| {
+        let r = &raw[kind.as_str()];
+        Some(CardRef {
+            id: r["Id"].as_i64()?,
+            kind: kind.clone(),
+            name: r["Name"].as_str().unwrap_or_default().to_string(),
+        })
+    });
+    let detail = logged_detail(
+        day.as_ref().and_then(Value::as_str),
+        raw["Description"].as_str(),
+        at,
+    );
+    Some(Event::new(at, who, card, Part::Logged(spent, detail)))
+}
+
+/// Seconds between two changes of one card by one person that still count as one event.
+const MERGE_GAP_SECONDS: i64 = 120;
+
+/// One event per person and card for changes made within moments of each other (Targetprocess
+/// writes a change twice, a creation is followed by a dump of every field).
+pub fn merge_close(events: Vec<Event>) -> Vec<Event> {
+    let mut events = events;
+    events.sort_by(|a, b| {
+        a.who
+            .cmp(&b.who)
+            .then(
+                a.card
+                    .as_ref()
+                    .map(|c| c.id)
+                    .cmp(&b.card.as_ref().map(|c| c.id)),
+            )
+            .then(a.at.cmp(&b.at))
+    });
+    let mut out: Vec<Event> = Vec::new();
+    let mut last_at = None;
+    for event in events {
+        let joins = out.last().is_some_and(|prev| {
+            prev.who == event.who
+                && prev.card.as_ref().map(|c| c.id) == event.card.as_ref().map(|c| c.id)
+                && event.card.is_some()
+                && last_at.is_some_and(|t: DateTime<FixedOffset>| {
+                    (event.at - t).num_seconds() <= MERGE_GAP_SECONDS
+                })
+        });
+        last_at = Some(event.at);
+        if joins {
+            let prev = out.last_mut().expect("checked");
+            for part in event.parts {
+                if !prev.parts.contains(&part) {
+                    prev.parts.push(part);
+                }
+            }
+        } else {
+            out.push(event);
+        }
+    }
+    out
+}
+
+type BulkKey = (String, Option<String>, String);
+
+/// Folds the same change made by one person to several cards of one type within moments (a
+/// release closed, a batch moved) into one event listing the cards.
+pub fn collapse_bulk(events: Vec<Event>) -> Vec<Event> {
+    let key = |e: &Event| {
+        (
+            e.who.clone(),
+            e.card.as_ref().map(|c| c.kind.clone()),
+            e.text(),
+        )
+    };
+    let mut events = events;
+    events.sort_by(|a, b| key(a).cmp(&key(b)).then(a.at.cmp(&b.at)));
+    let mut out: Vec<Event> = Vec::new();
+    let mut last: Option<(DateTime<FixedOffset>, BulkKey)> = None;
+    for event in events {
+        let k = key(&event);
+        let joins = event.card.is_some()
+            && last.as_ref().is_some_and(|(t, lk)| {
+                *lk == k && (event.at - *t).num_seconds() <= MERGE_GAP_SECONDS
+            });
+        last = Some((event.at, k));
+        if joins {
+            let prev = out.last_mut().expect("checked");
+            prev.also.extend(event.card);
+        } else {
+            out.push(event);
+        }
+    }
+    out
 }
 
 /// Keeps what happened inside `[since, until]`.
@@ -225,25 +488,97 @@ fn stamp(at: &DateTime<FixedOffset>) -> String {
     at.format("%m-%d %H:%M").to_string()
 }
 
-fn card_label(card: &Option<CardRef>) -> String {
-    match card {
-        Some(c) if c.name.is_empty() => format!("{} #{}", c.kind, c.id),
-        Some(c) => format!("{} #{} \"{}\"", c.kind, c.id, one_line(&c.name, 60)),
-        None => "(no card)".to_string(),
+fn card_label(event: &Event) -> String {
+    let Some(c) = &event.card else {
+        return "(no card)".to_string();
+    };
+    if !event.also.is_empty() {
+        let ids: Vec<String> = std::iter::once(c)
+            .chain(&event.also)
+            .take(4)
+            .map(|c| format!("#{}", c.id))
+            .collect();
+        let more = event.also.len() + 1 - ids.len();
+        return format!(
+            "{} ×{} ({}{})",
+            c.kind,
+            event.also.len() + 1,
+            ids.join(", "),
+            if more > 0 {
+                format!(", +{more}")
+            } else {
+                String::new()
+            }
+        );
+    }
+    if c.name.is_empty() {
+        format!("{} #{}", c.kind, c.id)
+    } else {
+        format!("{} #{} \"{}\"", c.kind, c.id, one_line(&c.name, 40))
     }
 }
+
+/// Counts for a header: what was done, to how many cards.
+pub fn summarize(events: &[&Event]) -> String {
+    let (mut created, mut moves, mut comments, mut edits, mut hours) = (0, 0, 0, 0, 0.0);
+    let mut cards = std::collections::HashSet::new();
+    for e in events {
+        let weight = e.cards().max(1);
+        cards.extend(e.card.iter().chain(&e.also).map(|c| c.id));
+        for part in &e.parts {
+            match part {
+                Part::Created(_) => created += weight,
+                Part::State(_) => moves += weight,
+                Part::Comment(_) => comments += weight,
+                Part::Logged(h, _) => hours += h * weight as f64,
+                Part::Edit(_) | Part::TeamState(_) => {}
+            }
+        }
+        if e.has_edit() {
+            edits += weight;
+        }
+    }
+    let mut out: Vec<String> = Vec::new();
+    let plural =
+        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    if created > 0 {
+        out.push(format!("{created} created"));
+    }
+    if moves > 0 {
+        out.push(plural(moves, "state move", "state moves"));
+    }
+    if comments > 0 {
+        out.push(plural(comments, "comment", "comments"));
+    }
+    if edits > 0 {
+        out.push(plural(edits, "edit", "edits"));
+    }
+    if hours > 0.0 {
+        out.push(format!("{}h logged", (hours * 100.0_f64).round() / 100.0));
+    }
+    out.push(plural(cards.len(), "card", "cards"));
+    out.join(", ")
+}
+
+/// People listed in the overview at the start of an answer.
+const OVERVIEW_GROUPS: usize = 25;
 
 /// The page of events asked for, as text.
 pub struct Page {
     pub text: String,
     /// Events in the whole answer.
     pub total: usize,
+    /// What the whole answer holds, for its heading.
+    pub summary: String,
+    /// One line per group with its counts, for the start of the answer.
+    pub overview: String,
     /// Where the next call continues, when this page does not reach the end.
     pub next: Option<usize>,
 }
 
 /// Orders the events (groups by name, events oldest first), then writes `limit` of them from
-/// `offset`, stopping early at `budget` bytes. Group headers carry the group's full count.
+/// `offset`, stopping early at `budget` bytes. Group headers carry the group's full count and a
+/// summary of what it holds.
 pub fn render(
     events: &mut [Event],
     group: Group,
@@ -253,15 +588,41 @@ pub fn render(
 ) -> Page {
     let key = |e: &Event| match group {
         Group::Person => e.who.to_lowercase(),
-        Group::Card => card_label(&e.card).to_lowercase(),
+        Group::Card => card_label(e).to_lowercase(),
     };
     events.sort_by(|a, b| {
         key(a)
             .cmp(&key(b))
             .then(a.at.cmp(&b.at))
-            .then(a.text.cmp(&b.text))
+            .then(a.text().cmp(&b.text()))
     });
     let total = events.len();
+    let summary = summarize(&events.iter().collect::<Vec<_>>());
+    // One line per person; per card the group headers already say it all.
+    let mut overview = String::new();
+    let mut start = 0;
+    let mut groups = 0;
+    while group == Group::Person && start < total {
+        let k = key(&events[start]);
+        let end = events[start..]
+            .iter()
+            .position(|e| key(e) != k)
+            .map_or(total, |n| start + n);
+        groups += 1;
+        if groups <= OVERVIEW_GROUPS {
+            let members: Vec<&Event> = events[start..end].iter().collect();
+            overview.push_str(&format!(
+                "{}: {} — {}\n",
+                events[start].who,
+                end - start,
+                summarize(&members)
+            ));
+        }
+        start = end;
+    }
+    if groups > OVERVIEW_GROUPS {
+        overview.push_str(&format!("(+{} more people)\n", groups - OVERVIEW_GROUPS));
+    }
     let mut text = String::new();
     let mut shown = 0;
     let mut i = offset;
@@ -274,22 +635,23 @@ pub fn render(
             let count = events.iter().filter(|e| key(e) == k).count();
             let title = match group {
                 Group::Person => event.who.clone(),
-                Group::Card => card_label(&event.card),
+                Group::Card => card_label(event),
             };
             let continued = i > 0 && key(&events[i - 1]) == k;
             chunk.push_str(&format!(
-                "== {title} ({count}{})\n",
-                if continued { ", continued" } else { "" }
+                "== {title} ({}{})\n",
+                count,
+                if continued { ", continued" } else { "" },
             ));
         }
         chunk.push_str(&match group {
             Group::Person => format!(
                 "{} {}: {}\n",
                 stamp(&event.at),
-                card_label(&event.card),
-                event.text
+                card_label(event),
+                event.text()
             ),
-            Group::Card => format!("{} {}: {}\n", stamp(&event.at), event.who, event.text),
+            Group::Card => format!("{} {}: {}\n", stamp(&event.at), event.who, event.text()),
         });
         if shown > 0 && text.len() + chunk.len() > budget {
             break;
@@ -302,6 +664,8 @@ pub fn render(
     Page {
         text,
         total,
+        summary,
+        overview,
         next: (i < total).then_some(i),
     }
 }
@@ -354,30 +718,318 @@ mod tests {
         );
     }
 
+    fn row(date: &str, by: &str, modification: &str, changed: &[&str], values: Value) -> Value {
+        json!({ "date": date, "modification": modification, "by": { "name": by },
+            "changed": changed, "values": values })
+    }
+
     #[test]
-    fn a_state_move_and_other_changes_become_one_line() {
-        let entry = json!({
-            "date": "2025-03-01T10:15:00+01:00",
-            "by": { "id": 1, "name": "Ann Lee" },
-            "changed": ["EntityState", "Iteration", "ModifyDate", "Effort"],
-            "values": { "EntityState": "Coded", "Iteration": "Sprint 4", "Effort": 8 }
-        });
+    fn a_state_move_and_meaningful_edits_become_one_line() {
+        let entry = row(
+            "2025-03-01T10:15:00+01:00",
+            "Ann Lee",
+            "Update",
+            &[
+                "EntityState",
+                "Iteration",
+                "ModifyDate",
+                "Priority",
+                "Release",
+            ],
+            json!({ "EntityState": "Coded", "Iteration": "Sprint 4", "Priority": "Must Have", "Release": null }),
+        );
         let e = history_event(&entry, task()).unwrap();
         assert_eq!(e.who, "Ann Lee");
-        assert_eq!(e.text, "state → Coded; Iteration → Sprint 4, Effort → 8");
+        assert_eq!(
+            e.text(),
+            "state → Coded; Iteration → Sprint 4; Priority → Must Have; Release cleared"
+        );
+    }
+
+    #[test]
+    fn computed_fields_and_dates_set_by_a_state_move_are_left_out() {
+        let entry = row(
+            "2025-03-01T10:15:00+01:00",
+            "Ann",
+            "Update",
+            &[
+                "EntityState",
+                "TeamState",
+                "EndDate",
+                "StartDate",
+                "Effort",
+                "EffortToDo",
+                "TimeSpent",
+                "TimeRemain",
+                "NumericPriority",
+                "LastStateChangeDate",
+                "Parent",
+                "IsReplied",
+                "ModifyDate",
+            ],
+            json!({ "EntityState": "Done", "TeamState": "Done", "EndDate": "2025-03-01T10:15:00+01:00", "Effort": 0.0 }),
+        );
+        let e = history_event(&entry, task()).unwrap();
+        assert_eq!(e.text(), "state → Done");
+        let only_noise = row(
+            "2025-03-01T10:15:00+01:00",
+            "Ann",
+            "Update",
+            &[
+                "Parent",
+                "EffortToDo",
+                "TimeRemain",
+                "ModifyDate",
+                "LastEditor",
+            ],
+            json!({}),
+        );
+        assert!(history_event(&only_noise, task()).is_none());
+    }
+
+    #[test]
+    fn a_team_state_differing_from_the_state_is_kept_and_a_description_is_not_quoted() {
+        let entry = row(
+            "2025-03-01T10:15:00+01:00",
+            "Ann",
+            "Update",
+            &["TeamState", "Description", "Name", "Parent"],
+            json!({ "TeamState": "Review", "Description": "secret text", "Name": "New title", "Parent": "Other card" }),
+        );
+        let e = history_event(&entry, task()).unwrap();
+        assert_eq!(
+            e.text(),
+            "team state → Review; description edited; Name → New title; Parent → Other card"
+        );
+    }
+
+    #[test]
+    fn dates_in_values_are_cut_to_the_day() {
+        let entry = row(
+            "2025-03-01T10:15:00+01:00",
+            "Ann",
+            "Update",
+            &["PlannedEndDate"],
+            json!({ "PlannedEndDate": "2025-03-09T00:00:00+01:00" }),
+        );
+        assert_eq!(
+            history_event(&entry, task()).unwrap().text(),
+            "PlannedEndDate → 2025-03-09"
+        );
     }
 
     #[test]
     fn creation_is_reported_and_bookkeeping_only_changes_are_not() {
-        let added = json!({ "date": "2025-03-01T10:15:00+01:00", "modification": "Add",
-            "by": { "name": "Ann" }, "changed": ["Name"], "values": { "EntityState": "Open" } });
+        let added = row(
+            "2025-03-01T10:15:00+01:00",
+            "Ann",
+            "Add",
+            &["Name"],
+            json!({ "EntityState": "Open" }),
+        );
         assert_eq!(
-            history_event(&added, task()).unwrap().text,
+            history_event(&added, task()).unwrap().text(),
             "created, state Open"
         );
-        let noise = json!({ "date": "2025-03-01T10:15:00+01:00", "by": { "name": "Ann" },
-            "changed": ["LastCommentDate", "ModifyDate"] });
+        let noise = row(
+            "2025-03-01T10:15:00+01:00",
+            "Ann",
+            "Update",
+            &["LastCommentDate", "ModifyDate"],
+            json!({}),
+        );
         assert!(history_event(&noise, task()).is_none());
+    }
+
+    #[test]
+    fn the_field_dump_that_follows_a_creation_is_not_an_event() {
+        let dump_fields = [
+            "InitialEstimate",
+            "Effort",
+            "EffortCompleted",
+            "EffortToDo",
+            "TimeSpent",
+            "TimeRemain",
+            "Name",
+            "Description",
+            "Project",
+            "Release",
+            "Iteration",
+            "Team",
+            "Priority",
+            "EntityState",
+            "TeamState",
+            "EntityType",
+        ];
+        let dump = row(
+            "2025-03-01T10:15:00+01:00",
+            "Ann",
+            "Update",
+            &dump_fields,
+            json!({ "EntityState": "Open", "Name": "Card 7", "Priority": "Could Have" }),
+        );
+        assert!(history_event(&dump, task()).is_none());
+    }
+
+    fn event_at(at_text: &str, who: &str, id: i64, part: Part) -> Event {
+        Event::new(
+            at(at_text),
+            who.into(),
+            Some(CardRef {
+                id,
+                kind: "Task".into(),
+                name: format!("T{id}"),
+            }),
+            part,
+        )
+    }
+
+    #[test]
+    fn one_change_recorded_twice_is_one_event() {
+        let first = history_event(
+            &row(
+                "2025-03-01T10:15:00.100+01:00",
+                "Ann",
+                "Update",
+                &["EntityState", "EndDate"],
+                json!({ "EntityState": "Done" }),
+            ),
+            task(),
+        )
+        .unwrap();
+        let second = history_event(
+            &row(
+                "2025-03-01T10:15:00.100+01:00",
+                "Ann",
+                "Update",
+                &["EntityState", "TeamState", "EndDate"],
+                json!({ "EntityState": "Done", "TeamState": "Done" }),
+            ),
+            task(),
+        )
+        .unwrap();
+        let merged = merge_close(vec![first, second]);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].text(), "state → Done");
+    }
+
+    #[test]
+    fn a_creation_absorbs_the_state_and_dump_that_follow_within_moments() {
+        let created = event_at(
+            "2025-03-01T09:56:00+01:00",
+            "Ann",
+            7,
+            Part::Created(Some("Open".into())),
+        );
+        let moved = event_at(
+            "2025-03-01T09:57:00+01:00",
+            "Ann",
+            7,
+            Part::State("In Progress".into()),
+        );
+        let edit = event_at(
+            "2025-03-01T09:58:30+01:00",
+            "Ann",
+            7,
+            Part::Edit("description edited".into()),
+        );
+        let merged = merge_close(vec![edit, moved, created]);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].text(), "created, state In Progress");
+    }
+
+    #[test]
+    fn events_of_other_people_cards_or_later_stay_apart() {
+        let a = event_at(
+            "2025-03-01T09:56:00+01:00",
+            "Ann",
+            7,
+            Part::State("Done".into()),
+        );
+        let other_person = event_at(
+            "2025-03-01T09:56:10+01:00",
+            "Bo",
+            7,
+            Part::State("Done".into()),
+        );
+        let other_card = event_at(
+            "2025-03-01T09:56:10+01:00",
+            "Ann",
+            8,
+            Part::State("Done".into()),
+        );
+        let later = event_at(
+            "2025-03-01T10:10:00+01:00",
+            "Ann",
+            7,
+            Part::State("Closed".into()),
+        );
+        assert_eq!(
+            merge_close(vec![a, other_person, other_card, later]).len(),
+            4
+        );
+    }
+
+    #[test]
+    fn a_comment_and_time_with_a_state_move_share_a_line() {
+        let a = event_at(
+            "2025-03-01T11:35:00+01:00",
+            "Ann",
+            7,
+            Part::State("Review".into()),
+        );
+        let b = event_at(
+            "2025-03-01T11:35:40+01:00",
+            "Ann",
+            7,
+            Part::Comment("done".into()),
+        );
+        let c = event_at(
+            "2025-03-01T11:36:00+01:00",
+            "Ann",
+            7,
+            Part::Logged(1.0, String::new()),
+        );
+        let merged = merge_close(vec![c, b, a]);
+        assert_eq!(
+            merged[0].text(),
+            "state → Review; commented: done; logged 1h"
+        );
+    }
+
+    #[test]
+    fn the_same_change_to_many_cards_becomes_one_line() {
+        let events: Vec<Event> = (1..=6)
+            .map(|id| {
+                event_at(
+                    "2025-03-01T15:38:00+01:00",
+                    "Ann",
+                    id,
+                    Part::State("Done".into()),
+                )
+            })
+            .chain([event_at(
+                "2025-03-01T15:38:00+01:00",
+                "Ann",
+                9,
+                Part::State("Open".into()),
+            )])
+            .collect();
+        let collapsed = collapse_bulk(events);
+        assert_eq!(collapsed.len(), 2);
+        let bulk = collapsed.iter().find(|e| !e.also.is_empty()).unwrap();
+        let page = render(&mut [bulk.clone()], Group::Person, 0, 10, 10_000);
+        assert!(
+            page.text
+                .contains("Task ×6 (#1, #2, #3, #4, +2): state → Done"),
+            "{}",
+            page.text
+        );
+        assert!(
+            page.overview.contains("6 state moves, 6 cards"),
+            "{}",
+            page.overview
+        );
     }
 
     #[test]
@@ -385,22 +1037,38 @@ mod tests {
         let comment = json!({ "CreateDate": "2025-03-01T11:00:00+01:00",
             "General": { "Id": 7, "Name": "Write it", "EntityType": { "Name": "Task" } } });
         let e = comment_event(&comment, "Bo".into(), "looks  good\nto me").unwrap();
-        assert_eq!(e.text, "commented: looks good to me");
+        assert_eq!(e.text(), "commented: looks good to me");
         assert_eq!(e.card, Some(task()));
-        let time = json!({ "CreateDate": "2025-03-01T12:00:00+01:00", "Date": "2025-03-01T00:00:00+01:00",
-            "Spent": 1.5, "Description": "pairing", "Assignable": { "Id": 7, "Name": "Write it", "EntityType": { "Name": "Task" } } });
+        let time = json!({ "CreateDate": "2025-03-01T12:00:00+01:00", "Date": "2025-03-02T00:00:00+01:00",
+            "Spent": 1.5, "Description": "pairing &amp; review", "Assignable": { "Id": 7, "Name": "Write it", "EntityType": { "Name": "Task" } } });
         let e = time_event(&time, "Bo".into()).unwrap();
-        assert_eq!(e.text, "logged 1.5h for 2025-03-01: pairing");
+        assert_eq!(e.text(), "logged 1.5h for 2025-03-02: pairing & review");
+        let same_day = json!({ "CreateDate": "2025-03-01T12:00:00+01:00", "Date": "2025-03-01T00:00:00+01:00", "Spent": 2 });
+        assert_eq!(
+            time_event(&same_day, "Bo".into()).unwrap().text(),
+            "logged 2h"
+        );
+    }
+
+    #[test]
+    fn a_time_record_becomes_logged_time_on_its_card() {
+        let record = json!({
+            "Id": 5, "CreateDate": "2025-03-01T12:00:00+01:00", "Description": "fix",
+            "Task": null, "Bug": { "Id": 7, "Name": "Write it" },
+            "CustomFields": [ { "Name": "Hours", "Value": 3.0 }, { "Name": "Date", "Value": "2025-03-01T00:00:00+01:00" } ]
+        });
+        let refs = vec!["Task".to_string(), "Bug".to_string()];
+        let e = time_record_event(&record, "Bo".into(), "Hours", Some("Date"), &refs).unwrap();
+        assert_eq!(e.text(), "logged 3h: fix");
+        let card = e.card.unwrap();
+        assert_eq!((card.id, card.kind.as_str()), (7, "Bug"));
+        let no_hours = json!({ "CreateDate": "2025-03-01T12:00:00+01:00", "CustomFields": [] });
+        assert!(time_record_event(&no_hours, "Bo".into(), "Hours", None, &refs).is_none());
     }
 
     #[test]
     fn rows_outside_the_window_are_dropped() {
-        let ev = |t: &str| Event {
-            at: at(t),
-            who: "A".into(),
-            card: None,
-            text: "x".into(),
-        };
+        let ev = |t: &str| event_at(t, "A", 1, Part::Edit("x".into()));
         let mut events = vec![
             ev("2025-02-28T23:00:00+01:00"),
             ev("2025-03-01T08:00:00+01:00"),
@@ -415,26 +1083,31 @@ mod tests {
     }
 
     fn many() -> Vec<Event> {
-        let ev = |who: &str, id: i64, t: &str, text: &str| Event {
-            at: at(t),
-            who: who.into(),
-            card: Some(CardRef {
-                id,
-                kind: "Task".into(),
-                name: format!("T{id}"),
-            }),
-            text: text.into(),
-        };
         vec![
-            ev("Bo", 2, "2025-03-02T10:00:00+01:00", "state → Done"),
-            ev("Ann", 1, "2025-03-01T10:00:00+01:00", "created"),
-            ev("Ann", 1, "2025-03-01T09:00:00+01:00", "commented: hi"),
-            ev("Ann", 2, "2025-03-03T09:00:00+01:00", "logged 2h"),
+            event_at(
+                "2025-03-02T10:00:00+01:00",
+                "Bo",
+                2,
+                Part::State("Done".into()),
+            ),
+            event_at("2025-03-01T10:00:00+01:00", "Ann", 1, Part::Created(None)),
+            event_at(
+                "2025-03-01T09:00:00+01:00",
+                "Ann",
+                1,
+                Part::Comment("hi".into()),
+            ),
+            event_at(
+                "2025-03-03T09:00:00+01:00",
+                "Ann",
+                2,
+                Part::Logged(2.0, String::new()),
+            ),
         ]
     }
 
     #[test]
-    fn events_are_grouped_by_person_oldest_first() {
+    fn events_are_grouped_by_person_oldest_first_with_a_count_line_each() {
         let page = render(&mut many(), Group::Person, 0, 100, 10_000);
         let lines: Vec<&str> = page.text.lines().collect();
         assert_eq!(lines[0], "== Ann (3)");
@@ -442,6 +1115,14 @@ mod tests {
         assert_eq!(lines[4], "== Bo (1)");
         assert_eq!(page.total, 4);
         assert_eq!(page.next, None);
+        assert_eq!(
+            page.overview,
+            "Ann: 3 — 1 created, 1 comment, 2h logged, 2 cards\nBo: 1 — 1 state move, 1 card\n"
+        );
+        assert_eq!(
+            page.summary,
+            "1 created, 1 state move, 1 comment, 2h logged, 2 cards"
+        );
     }
 
     #[test]

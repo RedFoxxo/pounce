@@ -472,7 +472,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 500,
-          "description": "Events per page. Default 100"
+          "description": "Events per page. Default 40"
          },
          "offset": {
           "type": "integer",
@@ -2742,7 +2742,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 500,
-          "description": "Events per page. Default 100"
+          "description": "Events per page. Default 40"
          },
          "offset": {
           "type": "integer",
@@ -4170,7 +4170,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 500,
-          "description": "Events per page. Default 100"
+          "description": "Events per page. Default 40"
          },
          "offset": {
           "type": "integer",
@@ -5808,7 +5808,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 500,
-          "description": "Events per page. Default 100"
+          "description": "Events per page. Default 40"
          },
          "offset": {
           "type": "integer",
@@ -8074,7 +8074,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 500,
-          "description": "Events per page. Default 100"
+          "description": "Events per page. Default 40"
          },
          "offset": {
           "type": "integer",
@@ -10328,7 +10328,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 500,
-          "description": "Events per page. Default 100"
+          "description": "Events per page. Default 40"
          },
          "offset": {
           "type": "integer",

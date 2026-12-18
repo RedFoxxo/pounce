@@ -239,7 +239,7 @@ the domain rules. Prefer them; layer 1 is the escape hatch.
 | `read_custom_field_options` | Custom fields of a card's type (or project + type) with their allowed dropdown values |
 | `read_comments`, `read_relations`, `read_times`, `read_attachments` | Per card (history: layer 1 `read_history`) |
 | `read_test_plan` | Test plan with its test cases and steps; test runs |
-| `read_changes` | What changed in a window (history rows, comments, time), grouped by person or card, paged, text (`domain/changes.rs`, `workflow/changes.rs`) |
+| `read_changes` | What changed in a window (history rows, comments, time), grouped by person or card, merged and summarised, paged, text; time from `Times` and `TimeRecord` (`domain/changes.rs`, `workflow/changes.rs`) |
 
 **Write**
 

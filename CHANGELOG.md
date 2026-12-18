@@ -7,9 +7,12 @@ Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 
 - **`read_changes`** (cards toolset, 35 tools): what changed since a date or
   time, as compact text grouped by person or card: state moves, new cards, other
-  field changes, comments, time logged. Scope by project, team or person
-  (`"me"`), page with `offset`; stays under 100 KB. Assignment changes are not
-  recorded by Targetprocess and are not listed.
+  field changes, comments, time logged (`Times` and the custom `TimeRecord`
+  type). A digest, not a log: changes to one card by one person within two
+  minutes are one line, one change to many cards is one line, computed fields
+  are left out, and the answer opens with counts per person; 40 events per page.
+  Scope by project, team or person (`"me"`), page with `offset`; stays under
+  100 KB. Assignment changes are not recorded by Targetprocess and are not listed.
 - **`dryRun: true`** on every card write and delete tool: resolves names as
   usual, then answers with the requests it would send, how names resolved and the
   side effects it predicts, and sends no POST or DELETE.

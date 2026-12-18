@@ -270,3 +270,31 @@ async fn v2_history_context_conversions_storage() {
         .await;
     assert_eq!(one["key"], key);
 }
+
+#[tokio::test]
+#[ignore = "reads the instance in TP_BASE_URL with TP_TOKEN"]
+async fn read_changes_is_a_compact_digest() {
+    let c = Live::connect();
+    let since = (chrono::Local::now() - chrono::Days::new(3))
+        .format("%Y-%m-%d")
+        .to_string();
+    let r = c.call("read_changes", json!({ "since": since })).await;
+    assert!(!r.is_error, "{}", r.text);
+    assert!(
+        !r.text.contains("Note:"),
+        "a source failed on this instance: {}",
+        r.text
+    );
+    for noise in [
+        "InitialEstimate",
+        "EffortToDo",
+        "TimeRemain",
+        "StartDate",
+        "EndDate",
+        "more)",
+        "Parent",
+    ] {
+        assert!(!r.text.contains(noise), "{noise} in {}", r.text);
+    }
+    assert!(r.text.len() < 12_000, "{} bytes", r.text.len());
+}
