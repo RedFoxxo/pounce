@@ -435,6 +435,61 @@
        }
       },
       {
+       "name": "read_changes",
+       "description": "What changed since a date or time: state moves, new cards, field changes, comments and time logged, grouped by person or card. Assignment changes are not recorded by Targetprocess.",
+       "inputSchema": {
+        "type": "object",
+        "properties": {
+         "since": {
+          "type": "string",
+          "description": "Date 2025-03-01 or date and time 2025-03-01T09:00 (local time unless it has an offset)"
+         },
+         "until": {
+          "type": "string",
+          "description": "Same form; default now"
+         },
+         "project": {
+          "type": "string",
+          "description": "Only this project, by name, abbreviation or id"
+         },
+         "team": {
+          "type": "string",
+          "description": "Only this team's cards. Comments and time need it too, so they cost an extra lookup"
+         },
+         "person": {
+          "type": "string",
+          "description": "Only this person's changes; \"me\" for yourself"
+         },
+         "groupBy": {
+          "type": "string",
+          "enum": [
+           "person",
+           "card"
+          ],
+          "description": "Default person"
+         },
+         "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "description": "Events per page. Default 100"
+         },
+         "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Where to continue, from the previous answer"
+         }
+        },
+        "required": [
+         "since"
+        ]
+       },
+       "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+       }
+      },
+      {
        "name": "write_create_card",
        "description": "Create a card under a parent, inheriting its project, with people, efforts, teams and custom fields; reports parent changes. Default assignees are always removed. To edit, write_update_card.",
        "inputSchema": {
@@ -563,6 +618,10 @@
          "fields": {
           "type": "object",
           "description": "Other fields as Targetprocess JSON; ones with an argument are refused"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -655,6 +714,10 @@
          "fields": {
           "type": "object",
           "description": "Other fields as Targetprocess JSON; those with own tools are refused"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -683,6 +746,10 @@
          "team": {
           "type": "string",
           "description": "Set this team's state on the card instead"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -717,6 +784,10 @@
          "exclusive": {
           "type": "boolean",
           "description": "Also remove everyone else in this role; only when asked"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -747,6 +818,10 @@
          "role": {
           "type": "string",
           "description": "Required when they hold several roles on the card"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -792,6 +867,10 @@
            ]
           },
           "description": "Effort per role, e.g. [{\"role\":\"Developer\",\"effort\":8}]"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -818,6 +897,10 @@
          "fields": {
           "type": "object",
           "description": "Field name → value; null clears"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -854,6 +937,10 @@
            "type": "string"
           },
           "description": "Teams to remove"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -896,6 +983,10 @@
          "private": {
           "type": "boolean",
           "description": "Make the comment private"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -946,6 +1037,10 @@
          "user": {
           "type": "string",
           "description": "Person name, login, email, id or \"me\"; default me"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -983,6 +1078,10 @@
            "inbound"
           ],
           "description": "outbound (default): id is master of to; inbound: the reverse"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -1012,6 +1111,10 @@
          "unfollow": {
           "type": "boolean",
           "description": "Stop following instead"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -1076,6 +1179,10 @@
            ]
           },
           "description": "Test cases to create"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -1133,6 +1240,10 @@
            ]
           },
           "description": "One result per test case to record"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -1157,6 +1268,10 @@
          "withChildren": {
           "type": "boolean",
           "description": "Required when the card has child cards; some get deleted, some kept"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -1185,6 +1300,10 @@
          "relation": {
           "type": "string",
           "description": "Relation type name; needed when there are several"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -1270,6 +1389,10 @@
            ]
           },
           "description": "1–10 files"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -2582,6 +2705,61 @@
        }
       },
       {
+       "name": "read_changes",
+       "description": "What changed since a date or time: state moves, new cards, field changes, comments and time logged, grouped by person or card. Assignment changes are not recorded by Targetprocess.",
+       "inputSchema": {
+        "type": "object",
+        "properties": {
+         "since": {
+          "type": "string",
+          "description": "Date 2025-03-01 or date and time 2025-03-01T09:00 (local time unless it has an offset)"
+         },
+         "until": {
+          "type": "string",
+          "description": "Same form; default now"
+         },
+         "project": {
+          "type": "string",
+          "description": "Only this project, by name, abbreviation or id"
+         },
+         "team": {
+          "type": "string",
+          "description": "Only this team's cards. Comments and time need it too, so they cost an extra lookup"
+         },
+         "person": {
+          "type": "string",
+          "description": "Only this person's changes; \"me\" for yourself"
+         },
+         "groupBy": {
+          "type": "string",
+          "enum": [
+           "person",
+           "card"
+          ],
+          "description": "Default person"
+         },
+         "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "description": "Events per page. Default 100"
+         },
+         "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Where to continue, from the previous answer"
+         }
+        },
+        "required": [
+         "since"
+        ]
+       },
+       "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+       }
+      },
+      {
        "name": "write_create_card",
        "description": "Create a card under a parent, inheriting its project, with people, efforts, teams and custom fields; reports parent changes. Default assignees are always removed. To edit, write_update_card.",
        "inputSchema": {
@@ -2710,6 +2888,10 @@
          "fields": {
           "type": "object",
           "description": "Other fields as Targetprocess JSON; ones with an argument are refused"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -2802,6 +2984,10 @@
          "fields": {
           "type": "object",
           "description": "Other fields as Targetprocess JSON; those with own tools are refused"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -2830,6 +3016,10 @@
          "team": {
           "type": "string",
           "description": "Set this team's state on the card instead"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -2864,6 +3054,10 @@
          "exclusive": {
           "type": "boolean",
           "description": "Also remove everyone else in this role; only when asked"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -2894,6 +3088,10 @@
          "role": {
           "type": "string",
           "description": "Required when they hold several roles on the card"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -2939,6 +3137,10 @@
            ]
           },
           "description": "Effort per role, e.g. [{\"role\":\"Developer\",\"effort\":8}]"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -2965,6 +3167,10 @@
          "fields": {
           "type": "object",
           "description": "Field name → value; null clears"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -3001,6 +3207,10 @@
            "type": "string"
           },
           "description": "Teams to remove"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -3043,6 +3253,10 @@
          "private": {
           "type": "boolean",
           "description": "Make the comment private"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -3093,6 +3307,10 @@
          "user": {
           "type": "string",
           "description": "Person name, login, email, id or \"me\"; default me"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -3130,6 +3348,10 @@
            "inbound"
           ],
           "description": "outbound (default): id is master of to; inbound: the reverse"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -3159,6 +3381,10 @@
          "unfollow": {
           "type": "boolean",
           "description": "Stop following instead"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -3223,6 +3449,10 @@
            ]
           },
           "description": "Test cases to create"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -3280,6 +3510,10 @@
            ]
           },
           "description": "One result per test case to record"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -3304,6 +3538,10 @@
          "withChildren": {
           "type": "boolean",
           "description": "Required when the card has child cards; some get deleted, some kept"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -3332,6 +3570,10 @@
          "relation": {
           "type": "string",
           "description": "Relation type name; needed when there are several"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -3417,6 +3659,10 @@
            ]
           },
           "description": "1–10 files"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -3887,6 +4133,61 @@
        }
       },
       {
+       "name": "read_changes",
+       "description": "What changed since a date or time: state moves, new cards, field changes, comments and time logged, grouped by person or card. Assignment changes are not recorded by Targetprocess.",
+       "inputSchema": {
+        "type": "object",
+        "properties": {
+         "since": {
+          "type": "string",
+          "description": "Date 2025-03-01 or date and time 2025-03-01T09:00 (local time unless it has an offset)"
+         },
+         "until": {
+          "type": "string",
+          "description": "Same form; default now"
+         },
+         "project": {
+          "type": "string",
+          "description": "Only this project, by name, abbreviation or id"
+         },
+         "team": {
+          "type": "string",
+          "description": "Only this team's cards. Comments and time need it too, so they cost an extra lookup"
+         },
+         "person": {
+          "type": "string",
+          "description": "Only this person's changes; \"me\" for yourself"
+         },
+         "groupBy": {
+          "type": "string",
+          "enum": [
+           "person",
+           "card"
+          ],
+          "description": "Default person"
+         },
+         "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "description": "Events per page. Default 100"
+         },
+         "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Where to continue, from the previous answer"
+         }
+        },
+        "required": [
+         "since"
+        ]
+       },
+       "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+       }
+      },
+      {
        "name": "write_create_card",
        "description": "Create a card under a parent, inheriting its project, with people, efforts, teams and custom fields; reports parent changes. Default assignees are always removed. To edit, write_update_card.",
        "inputSchema": {
@@ -4015,6 +4316,10 @@
          "fields": {
           "type": "object",
           "description": "Other fields as Targetprocess JSON; ones with an argument are refused"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -4107,6 +4412,10 @@
          "fields": {
           "type": "object",
           "description": "Other fields as Targetprocess JSON; those with own tools are refused"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -4135,6 +4444,10 @@
          "team": {
           "type": "string",
           "description": "Set this team's state on the card instead"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -4169,6 +4482,10 @@
          "exclusive": {
           "type": "boolean",
           "description": "Also remove everyone else in this role; only when asked"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -4199,6 +4516,10 @@
          "role": {
           "type": "string",
           "description": "Required when they hold several roles on the card"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -4244,6 +4565,10 @@
            ]
           },
           "description": "Effort per role, e.g. [{\"role\":\"Developer\",\"effort\":8}]"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -4270,6 +4595,10 @@
          "fields": {
           "type": "object",
           "description": "Field name → value; null clears"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -4306,6 +4635,10 @@
            "type": "string"
           },
           "description": "Teams to remove"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -4348,6 +4681,10 @@
          "private": {
           "type": "boolean",
           "description": "Make the comment private"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -4398,6 +4735,10 @@
          "user": {
           "type": "string",
           "description": "Person name, login, email, id or \"me\"; default me"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -4435,6 +4776,10 @@
            "inbound"
           ],
           "description": "outbound (default): id is master of to; inbound: the reverse"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -4464,6 +4809,10 @@
          "unfollow": {
           "type": "boolean",
           "description": "Stop following instead"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -4528,6 +4877,10 @@
            ]
           },
           "description": "Test cases to create"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -4585,6 +4938,10 @@
            ]
           },
           "description": "One result per test case to record"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -4609,6 +4966,10 @@
          "withChildren": {
           "type": "boolean",
           "description": "Required when the card has child cards; some get deleted, some kept"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -4637,6 +4998,10 @@
          "relation": {
           "type": "string",
           "description": "Relation type name; needed when there are several"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -4722,6 +5087,10 @@
            ]
           },
           "description": "1–10 files"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -5402,6 +5771,61 @@
        }
       },
       {
+       "name": "read_changes",
+       "description": "What changed since a date or time: state moves, new cards, field changes, comments and time logged, grouped by person or card. Assignment changes are not recorded by Targetprocess.",
+       "inputSchema": {
+        "type": "object",
+        "properties": {
+         "since": {
+          "type": "string",
+          "description": "Date 2025-03-01 or date and time 2025-03-01T09:00 (local time unless it has an offset)"
+         },
+         "until": {
+          "type": "string",
+          "description": "Same form; default now"
+         },
+         "project": {
+          "type": "string",
+          "description": "Only this project, by name, abbreviation or id"
+         },
+         "team": {
+          "type": "string",
+          "description": "Only this team's cards. Comments and time need it too, so they cost an extra lookup"
+         },
+         "person": {
+          "type": "string",
+          "description": "Only this person's changes; \"me\" for yourself"
+         },
+         "groupBy": {
+          "type": "string",
+          "enum": [
+           "person",
+           "card"
+          ],
+          "description": "Default person"
+         },
+         "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "description": "Events per page. Default 100"
+         },
+         "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Where to continue, from the previous answer"
+         }
+        },
+        "required": [
+         "since"
+        ]
+       },
+       "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+       }
+      },
+      {
        "name": "write_create_card",
        "description": "Create a card under a parent, inheriting its project, with people, efforts, teams and custom fields; reports parent changes. Default assignees are always removed. To edit, write_update_card.",
        "inputSchema": {
@@ -5530,6 +5954,10 @@
          "fields": {
           "type": "object",
           "description": "Other fields as Targetprocess JSON; ones with an argument are refused"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -5622,6 +6050,10 @@
          "fields": {
           "type": "object",
           "description": "Other fields as Targetprocess JSON; those with own tools are refused"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -5650,6 +6082,10 @@
          "team": {
           "type": "string",
           "description": "Set this team's state on the card instead"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -5684,6 +6120,10 @@
          "exclusive": {
           "type": "boolean",
           "description": "Also remove everyone else in this role; only when asked"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -5714,6 +6154,10 @@
          "role": {
           "type": "string",
           "description": "Required when they hold several roles on the card"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -5759,6 +6203,10 @@
            ]
           },
           "description": "Effort per role, e.g. [{\"role\":\"Developer\",\"effort\":8}]"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -5785,6 +6233,10 @@
          "fields": {
           "type": "object",
           "description": "Field name → value; null clears"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -5821,6 +6273,10 @@
            "type": "string"
           },
           "description": "Teams to remove"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -5863,6 +6319,10 @@
          "private": {
           "type": "boolean",
           "description": "Make the comment private"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -5913,6 +6373,10 @@
          "user": {
           "type": "string",
           "description": "Person name, login, email, id or \"me\"; default me"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -5950,6 +6414,10 @@
            "inbound"
           ],
           "description": "outbound (default): id is master of to; inbound: the reverse"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -5979,6 +6447,10 @@
          "unfollow": {
           "type": "boolean",
           "description": "Stop following instead"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -6043,6 +6515,10 @@
            ]
           },
           "description": "Test cases to create"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -6100,6 +6576,10 @@
            ]
           },
           "description": "One result per test case to record"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -6124,6 +6604,10 @@
          "withChildren": {
           "type": "boolean",
           "description": "Required when the card has child cards; some get deleted, some kept"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -6152,6 +6636,10 @@
          "relation": {
           "type": "string",
           "description": "Relation type name; needed when there are several"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -6237,6 +6725,10 @@
            ]
           },
           "description": "1–10 files"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -7545,6 +8037,61 @@
        }
       },
       {
+       "name": "read_changes",
+       "description": "What changed since a date or time: state moves, new cards, field changes, comments and time logged, grouped by person or card. Assignment changes are not recorded by Targetprocess.",
+       "inputSchema": {
+        "type": "object",
+        "properties": {
+         "since": {
+          "type": "string",
+          "description": "Date 2025-03-01 or date and time 2025-03-01T09:00 (local time unless it has an offset)"
+         },
+         "until": {
+          "type": "string",
+          "description": "Same form; default now"
+         },
+         "project": {
+          "type": "string",
+          "description": "Only this project, by name, abbreviation or id"
+         },
+         "team": {
+          "type": "string",
+          "description": "Only this team's cards. Comments and time need it too, so they cost an extra lookup"
+         },
+         "person": {
+          "type": "string",
+          "description": "Only this person's changes; \"me\" for yourself"
+         },
+         "groupBy": {
+          "type": "string",
+          "enum": [
+           "person",
+           "card"
+          ],
+          "description": "Default person"
+         },
+         "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "description": "Events per page. Default 100"
+         },
+         "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Where to continue, from the previous answer"
+         }
+        },
+        "required": [
+         "since"
+        ]
+       },
+       "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+       }
+      },
+      {
        "name": "write_create_card",
        "description": "Create a card under a parent, inheriting its project, with people, efforts, teams and custom fields; reports parent changes. Default assignees are always removed. To edit, write_update_card.",
        "inputSchema": {
@@ -7673,6 +8220,10 @@
          "fields": {
           "type": "object",
           "description": "Other fields as Targetprocess JSON; ones with an argument are refused"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -7765,6 +8316,10 @@
          "fields": {
           "type": "object",
           "description": "Other fields as Targetprocess JSON; those with own tools are refused"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -7793,6 +8348,10 @@
          "team": {
           "type": "string",
           "description": "Set this team's state on the card instead"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -7827,6 +8386,10 @@
          "exclusive": {
           "type": "boolean",
           "description": "Also remove everyone else in this role; only when asked"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -7857,6 +8420,10 @@
          "role": {
           "type": "string",
           "description": "Required when they hold several roles on the card"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -7902,6 +8469,10 @@
            ]
           },
           "description": "Effort per role, e.g. [{\"role\":\"Developer\",\"effort\":8}]"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -7928,6 +8499,10 @@
          "fields": {
           "type": "object",
           "description": "Field name → value; null clears"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -7964,6 +8539,10 @@
            "type": "string"
           },
           "description": "Teams to remove"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -8006,6 +8585,10 @@
          "private": {
           "type": "boolean",
           "description": "Make the comment private"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -8056,6 +8639,10 @@
          "user": {
           "type": "string",
           "description": "Person name, login, email, id or \"me\"; default me"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -8093,6 +8680,10 @@
            "inbound"
           ],
           "description": "outbound (default): id is master of to; inbound: the reverse"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -8122,6 +8713,10 @@
          "unfollow": {
           "type": "boolean",
           "description": "Stop following instead"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -8186,6 +8781,10 @@
            ]
           },
           "description": "Test cases to create"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -8243,6 +8842,10 @@
            ]
           },
           "description": "One result per test case to record"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -8267,6 +8870,10 @@
          "withChildren": {
           "type": "boolean",
           "description": "Required when the card has child cards; some get deleted, some kept"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -8295,6 +8902,10 @@
          "relation": {
           "type": "string",
           "description": "Relation type name; needed when there are several"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -8380,6 +8991,10 @@
            ]
           },
           "description": "1–10 files"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -9676,6 +10291,61 @@
        }
       },
       {
+       "name": "read_changes",
+       "description": "What changed since a date or time: state moves, new cards, field changes, comments and time logged, grouped by person or card. Assignment changes are not recorded by Targetprocess.",
+       "inputSchema": {
+        "type": "object",
+        "properties": {
+         "since": {
+          "type": "string",
+          "description": "Date 2025-03-01 or date and time 2025-03-01T09:00 (local time unless it has an offset)"
+         },
+         "until": {
+          "type": "string",
+          "description": "Same form; default now"
+         },
+         "project": {
+          "type": "string",
+          "description": "Only this project, by name, abbreviation or id"
+         },
+         "team": {
+          "type": "string",
+          "description": "Only this team's cards. Comments and time need it too, so they cost an extra lookup"
+         },
+         "person": {
+          "type": "string",
+          "description": "Only this person's changes; \"me\" for yourself"
+         },
+         "groupBy": {
+          "type": "string",
+          "enum": [
+           "person",
+           "card"
+          ],
+          "description": "Default person"
+         },
+         "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500,
+          "description": "Events per page. Default 100"
+         },
+         "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Where to continue, from the previous answer"
+         }
+        },
+        "required": [
+         "since"
+        ]
+       },
+       "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+       }
+      },
+      {
        "name": "write_create_card",
        "description": "Create a card under a parent, inheriting its project, with people, efforts, teams and custom fields; reports parent changes. Default assignees are always removed. To edit, write_update_card.",
        "inputSchema": {
@@ -9804,6 +10474,10 @@
          "fields": {
           "type": "object",
           "description": "Other fields as Targetprocess JSON; ones with an argument are refused"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -9896,6 +10570,10 @@
          "fields": {
           "type": "object",
           "description": "Other fields as Targetprocess JSON; those with own tools are refused"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -9924,6 +10602,10 @@
          "team": {
           "type": "string",
           "description": "Set this team's state on the card instead"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -9958,6 +10640,10 @@
          "exclusive": {
           "type": "boolean",
           "description": "Also remove everyone else in this role; only when asked"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -9988,6 +10674,10 @@
          "role": {
           "type": "string",
           "description": "Required when they hold several roles on the card"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -10033,6 +10723,10 @@
            ]
           },
           "description": "Effort per role, e.g. [{\"role\":\"Developer\",\"effort\":8}]"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -10059,6 +10753,10 @@
          "fields": {
           "type": "object",
           "description": "Field name → value; null clears"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -10095,6 +10793,10 @@
            "type": "string"
           },
           "description": "Teams to remove"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -10137,6 +10839,10 @@
          "private": {
           "type": "boolean",
           "description": "Make the comment private"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -10187,6 +10893,10 @@
          "user": {
           "type": "string",
           "description": "Person name, login, email, id or \"me\"; default me"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -10224,6 +10934,10 @@
            "inbound"
           ],
           "description": "outbound (default): id is master of to; inbound: the reverse"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -10253,6 +10967,10 @@
          "unfollow": {
           "type": "boolean",
           "description": "Stop following instead"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -10317,6 +11035,10 @@
            ]
           },
           "description": "Test cases to create"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -10374,6 +11096,10 @@
            ]
           },
           "description": "One result per test case to record"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -10398,6 +11124,10 @@
          "withChildren": {
           "type": "boolean",
           "description": "Required when the card has child cards; some get deleted, some kept"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -10426,6 +11156,10 @@
          "relation": {
           "type": "string",
           "description": "Relation type name; needed when there are several"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [
@@ -10511,6 +11245,10 @@
            ]
           },
           "description": "1–10 files"
+         },
+         "dryRun": {
+          "type": "boolean",
+          "description": "true: show what would be sent; changes nothing"
          }
         },
         "required": [

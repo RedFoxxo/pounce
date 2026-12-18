@@ -122,6 +122,8 @@ fn recorded_form(request: &Request) -> Exchange {
 struct Replay {
     expected: Mutex<Vec<(Exchange, bool)>>,
     unexpected: Mutex<Vec<String>>,
+    /// Every POST and DELETE that reached the transport.
+    writes: Mutex<Vec<String>>,
 }
 
 #[derive(Clone)]
@@ -135,6 +137,9 @@ impl Transport for Shared {
     ) -> BoxFuture<'_, Result<Response, String>> {
         Box::pin(async move {
             let got = recorded_form(&request);
+            if got.method != "GET" {
+                self.0.writes.lock().unwrap().push(got.describe());
+            }
             let mut expected = self.0.expected.lock().unwrap();
             let hit = expected.iter_mut().find(|(e, used)| {
                 !*used
@@ -223,6 +228,17 @@ fn result_matches(want: &Value, got: &tools::ToolResult) -> bool {
 
 /// Replays one transcript file; `Err` lists every difference.
 async fn replay_file(name: &str) -> Result<usize, Vec<String>> {
+    replay_file_as(name, false, &mut Vec::new()).await
+}
+
+/// With `dry_run`, replays only the cards toolset's write and delete calls, each with
+/// `dryRun: true`, and fails if any POST or DELETE reaches the transport.
+/// Returns how many calls ran that way.
+async fn replay_file_as(
+    name: &str,
+    dry_run: bool,
+    answers: &mut Vec<(String, String)>,
+) -> Result<usize, Vec<String>> {
     let path = format!(
         "{}/tests/golden/transcripts/{name}.json",
         env!("CARGO_MANIFEST_DIR")
@@ -260,6 +276,45 @@ async fn replay_file(name: &str) -> Result<usize, Vec<String>> {
                     let s = current.as_ref().expect("a harness comes first");
                     let tool = e["tool"].as_str().unwrap_or_default();
                     let mut j = i + 1;
+                    if dry_run {
+                        let mut reads = Vec::new();
+                        while events[j]["type"] == "http" {
+                            if events[j]["method"] == "GET" {
+                                reads.push((Exchange::from_event(&events[j]), false));
+                            }
+                            j += 1;
+                        }
+                        *s.replay.expected.lock().unwrap() = reads;
+                        let has_flag = s
+                            .tools
+                            .iter()
+                            .any(|t| t.name == tool && t.fields.iter().any(|f| f.name == "dryRun"));
+                        if has_flag && e["args"].is_object() {
+                            replayed += 1;
+                            let mut args = e["args"].clone();
+                            args["dryRun"] = json!(true);
+                            let got = tools::call(&s.ctx, &s.tools, tool, &args).await;
+                            answers.push((format!("{label} {tool}"), got.text.clone()));
+                            for w in s.replay.writes.lock().unwrap().drain(..) {
+                                problems.push(format!("{name} > {label}: {tool} sent {w}"));
+                            }
+                            if !got.is_error && !got.text.contains("\"dryRun\":true") {
+                                // No write was needed: the answer is the real one.
+                                let wrote = events[i + 1..j]
+                                    .iter()
+                                    .any(|h| h["type"] == "http" && h["method"] != "GET");
+                                if wrote && !got.text.contains("\"already") {
+                                    problems.push(format!(
+                                        "{name} > {label}: {tool} {args} answered without a plan: {}",
+                                        got.text
+                                    ));
+                                }
+                            }
+                        }
+                        i = j;
+                        i += 1;
+                        continue;
+                    }
                     let mut batch = Vec::new();
                     while events[j]["type"] == "http" {
                         batch.push((Exchange::from_event(&events[j]), false));
@@ -303,6 +358,99 @@ async fn replay_file(name: &str) -> Result<usize, Vec<String>> {
     } else {
         Err(problems)
     }
+}
+
+/// Dry run holds every write back, across all recorded write and delete calls.
+#[tokio::test]
+async fn dry_run_sends_no_write_for_any_recorded_call() {
+    let mut calls = 0;
+    for file in [
+        "tools/workflow-write",
+        "tools/workflow-delete",
+        "tools/acceptance",
+        "tools/extras",
+    ] {
+        match replay_file_as(file, true, &mut Vec::new()).await {
+            Ok(n) => calls += n,
+            Err(problems) => panic!("{}", problems.join("\n")),
+        }
+    }
+    assert!(calls > 30, "only {calls} calls were replayed as dry runs");
+}
+
+/// The dry-run answers of a transcript file, as `(test name + tool, text)`.
+async fn dry_answers(file: &str) -> Vec<(String, String)> {
+    let mut answers = Vec::new();
+    replay_file_as(file, true, &mut answers)
+        .await
+        .unwrap_or_else(|p| panic!("{}", p.join("\n")));
+    answers
+}
+
+fn answer_of(answers: &[(String, String)], label: &str, tool: &str) -> Value {
+    let (_, text) = answers
+        .iter()
+        .find(|(l, _)| l.contains(label) && l.ends_with(tool))
+        .unwrap_or_else(|| panic!("no {tool} call labelled {label}"));
+    serde_json::from_str(text).unwrap_or_else(|_| panic!("not JSON: {text}"))
+}
+
+#[tokio::test]
+async fn a_dry_run_says_what_would_be_sent_and_how_names_resolved() {
+    let answers = dry_answers("tools/workflow-write").await;
+
+    let state = answer_of(&answers, "moves the card", "write_set_state");
+    assert_eq!(state["dryRun"], true);
+    assert_eq!(state["note"], "Nothing was sent.");
+    let sent = state["wouldSend"].as_array().unwrap();
+    assert_eq!(sent[0]["method"], "POST");
+    assert!(sent[0]["path"].as_str().unwrap().contains("36406"));
+    assert!(state["sideEffects"][0].as_str().unwrap().contains("parent"));
+
+    let exclusive = answer_of(&answers, "exclusive removes only the o", "write_assign");
+    let methods: Vec<&str> = exclusive["wouldSend"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["method"].as_str().unwrap())
+        .collect();
+    assert!(
+        methods.contains(&"DELETE") && methods.contains(&"POST"),
+        "{methods:?}"
+    );
+    assert!(
+        exclusive["resolved"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("user \"giorgia@example.com\" -> "),
+        "{}",
+        exclusive["resolved"]
+    );
+
+    let create = answer_of(
+        &answers,
+        "inherits the project, clears default ass",
+        "write_create_card",
+    );
+    assert_eq!(create["wouldSend"][0]["path"], "/api/v1/Tasks");
+    assert!(create["wouldSend"][0]["body"]["Name"] == "Write the endpoint");
+    assert!(
+        create["sideEffects"]
+            .to_string()
+            .contains("default assignees")
+    );
+    assert!(create["resolved"].to_string().contains("-> 447 Core Team"));
+}
+
+#[tokio::test]
+async fn a_dry_run_refused_before_any_write_gives_the_real_refusal() {
+    let answers = dry_answers("tools/workflow-write").await;
+    let (_, text) = answers
+        .iter()
+        .find(|(l, _)| l.contains("fails before posting when no project res"))
+        .unwrap();
+    assert!(!text.contains("\"dryRun\""), "{text}");
+    assert!(text.contains("project"), "{text}");
 }
 
 macro_rules! replays {

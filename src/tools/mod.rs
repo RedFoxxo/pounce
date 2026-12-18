@@ -3,6 +3,7 @@
 //! vars are a contract with the Mamami plugin (approval rules, skills).
 
 pub mod context;
+pub mod dry_run;
 pub mod generic;
 pub mod params;
 pub mod respond;
@@ -84,9 +85,16 @@ fn group(set: Toolset) -> Vec<Tool> {
     match set {
         Toolset::Cards => {
             let mut tools = workflow::read::tools();
+            tools.extend(workflow::changes::tools());
             tools.extend(workflow::write::tools());
             tools.extend(workflow::delete::tools());
             tools.extend(generic::extras::card_tools());
+            for tool in tools
+                .iter_mut()
+                .filter(|t| matches!(tier_of(t.name), Some(Tier::Write | Tier::Delete)))
+            {
+                tool.fields.push(dry_run::dry_run_field());
+            }
             tools
         }
         Toolset::Raw => {
@@ -224,11 +232,16 @@ pub async fn call(ctx: &Ctx, tools: &[Tool], name: &str, args: &Value) -> ToolRe
                 .filter_map(|p| args.opt_id(p))
                 .collect();
             let _held = ctx.lock_cards(&cards).await;
-            cap_response(
-                (tool.handler)(ctx, args)
-                    .await
-                    .unwrap_or_else(|early| early),
-            )
+            let dry =
+                tool.fields.iter().any(|f| f.name == dry_run::PARAM) && args.bool(dry_run::PARAM);
+            let run = (tool.handler)(ctx, args);
+            let outcome = if dry {
+                let (outcome, plan) = crate::http::dry_run::record(run).await;
+                dry_run::answer(name, outcome.unwrap_or_else(|early| early), plan)
+            } else {
+                run.await.unwrap_or_else(|early| early)
+            };
+            cap_response(outcome)
         }
     }
 }

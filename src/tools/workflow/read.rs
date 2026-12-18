@@ -70,11 +70,11 @@ fn round2(x: f64) -> Value {
     number(rounded / 100.0)
 }
 
-fn limit_of(args: &crate::schema::Args, default: usize) -> usize {
+pub(super) fn limit_of(args: &crate::schema::Args, default: usize) -> usize {
     args.opt_num("limit").map_or(default, |n| n as usize)
 }
 
-fn list(
+pub(super) fn list(
     where_: Option<String>,
     include: &str,
     order_by_desc: Option<&str>,

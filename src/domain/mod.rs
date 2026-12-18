@@ -2,6 +2,7 @@
 
 pub mod assignments;
 pub mod cards;
+pub mod changes;
 pub mod create;
 pub mod custom_fields;
 pub mod efforts;

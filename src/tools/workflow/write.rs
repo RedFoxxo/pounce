@@ -1624,7 +1624,12 @@ async fn create_card(ctx: &Ctx, args: Args) -> Answer {
 
     // Targetprocess can add default assignments after the first check: look again and remove them.
     if has_assignments {
-        for wait in &ctx.settle_delays_ms {
+        // A dry run has no new card to look at, and nothing to wait for.
+        for wait in ctx
+            .settle_delays_ms
+            .iter()
+            .filter(|_| !crate::http::dry_run::active())
+        {
             tokio::time::sleep(Duration::from_millis(*wait)).await;
             let Ok(now) = list_assignments(ctx, new_id).await else {
                 break;

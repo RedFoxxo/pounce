@@ -11,7 +11,7 @@ use tokio::sync::OnceCell;
 
 use super::matching::{MatchSpec, Partial, Resolved, Unresolved, match_active, match_in};
 use crate::http::v1::{ListOptions, ReadOptions, V1, v1_string};
-use crate::http::{Query, Res, err};
+use crate::http::{Query, Res, dry_run, err};
 use crate::tools::Clock;
 
 /// `{Id, Name}` as v1 nests it.
@@ -603,12 +603,17 @@ impl Directory {
         } else {
             &is_active_user
         };
-        match_active(mode, input, &spec, &items, active).cloned()
+        match_active(mode, input, &spec, &items, active)
+            .inspect(|u| dry_run::resolved("user", input, u.id, &full_name(u)))
+            .cloned()
     }
 
     pub async fn me(&self) -> Resolved<TpUser> {
         match self.logged_user().await {
-            Ok(user) => Ok(TpUser::clone(&user)),
+            Ok(user) => {
+                dry_run::resolved("user", "me", user.id, &full_name(&user));
+                Ok(TpUser::clone(&user))
+            }
             Err(e) => Err(Unresolved::failed(
                 "Could not identify the current user (Users/LoggedUser)",
                 e,
@@ -629,7 +634,9 @@ impl Directory {
             describe: None,
         };
         let items: Vec<&TpRole> = roles.iter().collect();
-        match_in(Partial::WordPrefix, input, &spec, &items).cloned()
+        match_in(Partial::WordPrefix, input, &spec, &items)
+            .inspect(|r| dry_run::resolved("role", input, r.id, &r.name))
+            .cloned()
     }
 
     pub async fn team(&self, input: &str, allow_inactive: bool) -> Resolved<TpTeam> {
@@ -650,7 +657,9 @@ impl Directory {
         } else {
             &|t: &TpTeam| t.is_active != Some(false)
         };
-        match_active(Partial::WordPrefix, input, &spec, &items, active).cloned()
+        match_active(Partial::WordPrefix, input, &spec, &items, active)
+            .inspect(|t| dry_run::resolved("team", input, t.id, &t.name))
+            .cloned()
     }
 
     /// A write needs a word-prefix match ([`Partial::WordPrefix`]); reads use [`Self::project_loose`].
@@ -684,7 +693,9 @@ impl Directory {
             describe: Some(&describe),
         };
         let items: Vec<&TpProject> = projects.iter().collect();
-        match_in(mode, input, &spec, &items).cloned()
+        match_in(mode, input, &spec, &items)
+            .inspect(|p| dry_run::resolved("project", input, p.id, &p.name))
+            .cloned()
     }
 
     /// Resolves a state name against one workflow's states: the project workflow
@@ -722,7 +733,9 @@ impl Directory {
             keys: &|x: &TpState| vec![Some(x.name.clone())],
             describe: Some(&describe),
         };
-        match_in(Partial::WordPrefix, input, &spec, &items).cloned()
+        match_in(Partial::WordPrefix, input, &spec, &items)
+            .inspect(|s| dry_run::resolved(&kind, input, s.id, &s.name))
+            .cloned()
     }
 
     /// States a team's assignment on a card can take: the team's sub-workflow for

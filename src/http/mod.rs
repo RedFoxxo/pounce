@@ -1,6 +1,7 @@
 //! The single place where pounce talks to Targetprocess: adds the token, logs the
 //! redacted request to stderr, and turns every outcome into a `Res`.
 
+pub mod dry_run;
 pub mod redact;
 #[cfg(test)]
 mod tests;
@@ -358,6 +359,9 @@ impl Http {
     }
 
     pub async fn request(&self, spec: Spec) -> Res<Value> {
+        if let Some(held_back) = dry_run::intercept(&spec) {
+            return Ok(held_back);
+        }
         let url = self.url(&spec.path, &spec.query);
         let decoded = percent_encoding::percent_decode_str(&url)
             .decode_utf8()

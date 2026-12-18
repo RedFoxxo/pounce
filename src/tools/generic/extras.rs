@@ -139,7 +139,7 @@ fn read_deleted() -> Tool {
 /// Bookkeeping fields Targetprocess flags on nearly every record.
 const HISTORY_NOISE: [&str; 3] = ["ModifyDate", "CreateDate", "CreateDateOffset"];
 
-fn history_entry(raw: &Value) -> Value {
+pub(crate) fn history_entry(raw: &Value) -> Value {
     static TAG: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"<[A-Za-z/][^>]*>").expect("valid pattern"));
     let empty = Map::new();
