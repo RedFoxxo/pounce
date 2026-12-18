@@ -445,6 +445,8 @@ fn check_fields(
         };
         match given.get(f.name) {
             None if f.optional => {}
+            // Clients often send `null` for an optional they leave out; only an id may mean null.
+            Some(Value::Null) if f.optional && !matches!(f.kind, Kind::IdOrNull) => {}
             None => issues.push(format!(
                 "Invalid input: expected {}, received undefined at {at}",
                 expected(&f.kind)
@@ -577,6 +579,24 @@ mod tests {
             field("id", Kind::Id),
             field("steps", list(step, None, None)),
         ]
+    }
+
+    #[test]
+    fn a_null_optional_counts_as_left_out_except_where_null_clears_an_id() {
+        let fields = vec![
+            field("name", string()).optional(),
+            field("limit", Kind::Id).optional(),
+            field("parent", Kind::IdOrNull).optional(),
+            field("must", string()),
+        ];
+        let args = validate(
+            &fields,
+            &json!({ "name": null, "limit": null, "parent": null, "must": "x" }),
+        )
+        .unwrap();
+        assert!(!args.has("name") && !args.has("limit"));
+        assert_eq!(args.get("parent"), Some(&Value::Null));
+        assert!(validate(&fields, &json!({ "must": null })).is_err());
     }
 
     #[test]

@@ -373,6 +373,21 @@ impl Provider {
     }
 }
 
+impl Provider {
+    /// [`Provider::get`] for a write: refuses when the instance's own metadata could not be
+    /// read, since the baseline snapshot comes from another instance and may disagree on
+    /// fields and what can be set.
+    pub async fn get_for_write(&self, request: &Request) -> Result<Arc<Catalog>, String> {
+        let catalog = self.get(request).await;
+        match (&self.0, catalog.source) {
+            (Inner::Live(_), Source::Snapshot) => Err(
+                "Could not read this instance's metadata (check TP_TOKEN and the connection; the log on stderr has the cause), so the payload cannot be validated before sending. Nothing was sent; the baseline snapshot from another instance is not used for writes. Reads still work.".to_string(),
+            ),
+            _ => Ok(catalog),
+        }
+    }
+}
+
 impl Live {
     async fn get(&self, request: &Request) -> Arc<Catalog> {
         let Some(entries) = self.load_index().await else {
@@ -923,6 +938,23 @@ pub(crate) mod tests {
         let second = provider.get(&names(&["UserStory"])).await;
         assert_eq!(second.source, Source::Live);
         assert_eq!(story_meta.load(AtomicOrdering::SeqCst), 4);
+    }
+
+    #[tokio::test]
+    async fn a_write_is_never_validated_against_the_snapshot() {
+        let stub = Stub::default().get("/api/v1/Index/meta", 401, not_found());
+        let provider = provider(&stub);
+        let Err(refused) = provider.get_for_write(&names(&["UserStory"])).await else {
+            panic!("a write must not use the snapshot");
+        };
+        assert!(refused.contains("Could not read this instance's metadata"));
+        // Reads keep the baseline.
+        assert_eq!(
+            provider.get(&names(&["UserStory"])).await.source,
+            Source::Snapshot
+        );
+        let healthy = Provider::live(instance().v1(), quiet(), Clock::fixed(0));
+        assert!(healthy.get_for_write(&names(&["UserStory"])).await.is_ok());
     }
 
     #[tokio::test]

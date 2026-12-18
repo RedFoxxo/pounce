@@ -33,8 +33,9 @@ async fn writable(
 ) -> Result<(Arc<Catalog>, Arc<CatalogResource>), ToolResult> {
     let catalog = ctx
         .catalog
-        .get(&Request::Names(vec![name.to_string()]))
-        .await;
+        .get_for_write(&Request::Names(vec![name.to_string()]))
+        .await
+        .map_err(invalid)?;
     let r = resolve_writable(&catalog, name, op, tier)
         .map_err(invalid)?
         .clone();
@@ -212,7 +213,11 @@ fn write_bulk() -> Tool {
         ],
         handler: handler!(|ctx, args| {
             let name = args.str("resource");
-            let mut catalog = ctx.catalog.get(&Request::Names(vec![name.clone()])).await;
+            let mut catalog = ctx
+                .catalog
+                .get_for_write(&Request::Names(vec![name.clone()]))
+                .await
+                .map_err(invalid)?;
             let r = catalog.resource(&name).map_err(invalid)?.clone();
             let mut problems: Vec<String> = Vec::new();
             let mut payload: Vec<Value> = Vec::new();
