@@ -274,6 +274,8 @@ fn is_safe_integer(n: f64) -> bool {
 }
 
 const ID_PATTERN: &str = r"^\d+$";
+static ID_REGEX: std::sync::LazyLock<Regex> =
+    std::sync::LazyLock::new(|| Regex::new(ID_PATTERN).unwrap());
 
 /// The value as the handler gets it (trimmed, converted), or the problems with it.
 fn check(kind: &Kind, value: &Value, path: &str, issues: &mut Vec<String>) -> Value {
@@ -346,9 +348,7 @@ fn check(kind: &Kind, value: &Value, path: &str, issues: &mut Vec<String>) -> Va
         }
         Kind::Id => {
             let n = match value {
-                Value::String(s) if Regex::new(ID_PATTERN).unwrap().is_match(s) => {
-                    s.parse::<f64>().unwrap_or(f64::NAN)
-                }
+                Value::String(s) if ID_REGEX.is_match(s) => s.parse::<f64>().unwrap_or(f64::NAN),
                 Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
                 _ => {
                     issues.push(at(r"must be a numeric id (^\d+$)".into()));

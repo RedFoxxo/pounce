@@ -375,6 +375,21 @@ impl Directory {
             .await
     }
 
+    /// Every relation type as `{Id, Name}`.
+    pub async fn relation_types(&self) -> Res<Arc<Vec<Value>>> {
+        self.cached("relationtypes".to_string(), || async {
+            let options = ListOptions {
+                read: ReadOptions {
+                    include: Some("[Id,Name]".into()),
+                    ..ReadOptions::default()
+                },
+                ..ListOptions::default()
+            };
+            Ok(self.v1.list("RelationTypes", &options).await?.items)
+        })
+        .await
+    }
+
     pub async fn teams(&self) -> Res<Arc<Vec<TpTeam>>> {
         self.all("teams", "Teams", "[Id,Name,IsActive]", TpTeam::from_value)
             .await

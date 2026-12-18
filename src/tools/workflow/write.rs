@@ -2395,8 +2395,8 @@ async fn relate(ctx: &Ctx, args: Args) -> Answer {
         ..ListOptions::default()
     };
     let types = ctx
-        .v1
-        .list("RelationTypes", &list_options("[Id,Name]", None))
+        .directory
+        .relation_types()
         .await
         .map_err(failed("Could not load relation types"))?;
     let relation = args
@@ -2410,7 +2410,7 @@ async fn relate(ctx: &Ctx, args: Args) -> Answer {
             keys: &|t: &Value| vec![Some(name_text(t))],
             describe: None,
         };
-        let candidates: Vec<&Value> = types.items.iter().collect();
+        let candidates: Vec<&Value> = types.iter().collect();
         match_in(Partial::WordPrefix, &relation, &spec, &candidates)
             .map_err(|r| unresolved(&r))?
             .clone()

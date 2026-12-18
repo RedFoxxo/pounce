@@ -7995,44 +7995,6 @@
     {
      "type": "http",
      "method": "GET",
-     "path": "/api/v1/RelationTypes",
-     "query": [
-      [
-       "format",
-       "json"
-      ],
-      [
-       "include",
-       "[Id,Name]"
-      ],
-      [
-       "take",
-       "1000"
-      ],
-      [
-       "skip",
-       "0"
-      ],
-      [
-       "access_token",
-       "test-token-0000"
-      ]
-     ],
-     "headers": {
-      "Accept": "application/json"
-     },
-     "body": null,
-     "response": {
-      "status": 200,
-      "headers": {
-       "content-type": "application/json"
-      },
-      "text": "{\"Items\":[{\"Id\":1,\"Name\":\"Dependency\"},{\"Id\":2,\"Name\":\"Blocker\"},{\"Id\":3,\"Name\":\"Relation\"}]}"
-     }
-    },
-    {
-     "type": "http",
-     "method": "GET",
      "path": "/api/v1/Relations",
      "query": [
       [
