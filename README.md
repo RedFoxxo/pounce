@@ -80,12 +80,12 @@ check with `pounce --version`.
 
 | Variable | Effect |
 |---|---|
-| `POUNCE_VERSION` | Install a given release, e.g. `POUNCE_VERSION=2.1.0` |
+| `POUNCE_VERSION` | Install a given release, e.g. `POUNCE_VERSION=2.2.0` |
 | `POUNCE_INSTALL_DIR` | Install into another folder |
 | `POUNCE_NO_MODIFY_PATH=1` | Leave your `PATH` alone |
 
-For example `curl -fsSL …/install.sh | POUNCE_VERSION=2.1.0 sh`, or in
-PowerShell `$env:POUNCE_VERSION = '2.1.0'` before `irm … | iex`.
+For example `curl -fsSL …/install.sh | POUNCE_VERSION=2.2.0 sh`, or in
+PowerShell `$env:POUNCE_VERSION = '2.2.0'` before `irm … | iex`.
 
 🔐 **Verify a download:** every release file is attested by the release
 workflow. With the [GitHub CLI](https://cli.github.com/):
@@ -122,7 +122,7 @@ once.
 
 - 🦀 With Rust: `cargo install pounce-mcp --locked` (the crate is `pounce-mcp`;
   the program is `pounce`), or
-  `cargo install --git https://github.com/RedFoxxo/pounce --tag v2.1.0 --locked`.
+  `cargo install --git https://github.com/RedFoxxo/pounce --tag v2.2.0 --locked`.
 - 🐳 Docker: `docker build -t pounce .` in a clone, then
   `docker run -i --rm -e TP_BASE_URL -e TP_TOKEN pounce`.
 
