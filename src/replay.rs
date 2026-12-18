@@ -148,6 +148,7 @@ impl Transport for Shared {
                 return Ok(Response {
                     status: 599,
                     location: None,
+                    retry_after: None,
                     body: Ok(format!("UNSTUBBED {}", got.describe())),
                 });
             };
@@ -164,6 +165,7 @@ impl Transport for Shared {
             Ok(Response {
                 status: r["status"].as_u64().unwrap_or(200) as u16,
                 location,
+                retry_after: None,
                 body: Ok(r["text"].as_str().unwrap_or_default().to_string()),
             })
         })

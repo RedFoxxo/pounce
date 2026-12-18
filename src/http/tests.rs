@@ -47,6 +47,7 @@ fn reply(status: u16, body: impl Into<String>) -> Result<Response, String> {
     Ok(Response {
         status,
         location: None,
+        retry_after: None,
         body: Ok(body.into()),
     })
 }
@@ -266,6 +267,7 @@ async fn treats_a_redirect_as_a_failure_instead_of_following_it() {
         Some(Ok(Response {
             status: 302,
             location: Some("/404.aspx".into()),
+            retry_after: None,
             body: Ok(String::new()),
         }))
     });
@@ -526,6 +528,7 @@ async fn a_write_whose_response_body_cannot_be_read_says_it_was_most_likely_appl
         Some(Ok(Response {
             status: 201,
             location: None,
+            retry_after: None,
             body: Err("socket hang up".into()),
         }))
     });
@@ -551,4 +554,104 @@ async fn caps_large_error_bodies() {
         .unwrap_err();
     assert!(e.body.len() < 4100);
     assert!(e.body.ends_with("more characters)"), "{}", e.body);
+}
+
+/// Answers each GET of `Bugs/1` from `statuses` in turn; the last one repeats.
+fn flaky(statuses: &'static [u16]) -> Stub {
+    let calls = Arc::new(Mutex::new(0usize));
+    Stub::default().on(move |_| {
+        let mut n = calls.lock().unwrap();
+        let status = statuses[(*n).min(statuses.len() - 1)];
+        *n += 1;
+        Some(if status == 200 {
+            reply(200, json!({ "Id": 1 }).to_string())
+        } else {
+            reply(status, json!({ "Message": "later" }).to_string())
+        })
+    })
+}
+
+#[tokio::test]
+async fn retries_a_get_after_a_transient_status_at_most_twice() {
+    let stub = flaky(&[503, 429, 200]);
+    let got = client(&stub).get("Bugs", 1, &ReadOptions::default()).await;
+    assert_eq!(got.unwrap()["Id"], 1);
+    assert_eq!(stub.calls().len(), 3);
+
+    let stub = flaky(&[502]);
+    let e = client(&stub)
+        .get("Bugs", 1, &ReadOptions::default())
+        .await
+        .unwrap_err();
+    assert_eq!(e.status, 502);
+    assert_eq!(stub.calls().len(), 3);
+}
+
+#[tokio::test]
+async fn retries_a_get_after_a_dropped_connection_but_not_after_a_timeout() {
+    let stub = Stub::default().on(|_| Some(Err("TypeError: connection reset".into())));
+    client(&stub)
+        .get("Bugs", 1, &ReadOptions::default())
+        .await
+        .unwrap_err();
+    assert_eq!(stub.calls().len(), 3);
+
+    let stub = Stub::default().on(|_| Some(Err("TimeoutError: timed out".into())));
+    client(&stub)
+        .get("Bugs", 1, &ReadOptions::default())
+        .await
+        .unwrap_err();
+    assert_eq!(stub.calls().len(), 1);
+}
+
+#[tokio::test]
+async fn never_retries_a_write_or_a_permanent_failure() {
+    let stub = flaky(&[503]);
+    client(&stub)
+        .create("Bugs", json!({ "Name": "x" }), &WriteOptions::default())
+        .await
+        .unwrap_err();
+    assert_eq!(stub.calls().len(), 1);
+
+    let stub = flaky(&[500]);
+    client(&stub)
+        .get("Bugs", 1, &ReadOptions::default())
+        .await
+        .unwrap_err();
+    assert_eq!(stub.calls().len(), 1);
+}
+
+#[test]
+fn waits_for_retry_after_up_to_ten_seconds_else_backs_off_with_jitter() {
+    use super::retry_delay;
+    let pause = Duration::from_millis(400);
+    assert_eq!(retry_delay(0, Some("3"), pause), Duration::from_secs(3));
+    assert_eq!(retry_delay(0, Some("600"), pause), Duration::from_secs(10));
+    for attempt in 0..2 {
+        let base = pause * 2u32.pow(attempt as u32);
+        let wait = retry_delay(attempt, Some("soon"), pause);
+        assert!(wait >= base && wait <= base * 2, "{wait:?}");
+    }
+}
+
+#[tokio::test]
+async fn adds_a_next_step_to_authentication_and_rate_limit_errors() {
+    for (status, hint) in [
+        (401, "TP_TOKEN was rejected"),
+        (403, "lacks permission"),
+        (429, "rate limiting"),
+    ] {
+        let stub = Stub::default()
+            .on(move |_| Some(reply(status, json!({ "Message": "no" }).to_string())));
+        let e = client(&stub)
+            .create("Bugs", json!({ "Name": "x" }), &WriteOptions::default())
+            .await
+            .unwrap_err();
+        assert!(
+            e.message.starts_with(&format!("{status}: no")),
+            "{}",
+            e.message
+        );
+        assert!(e.message.contains(hint), "{}", e.message);
+    }
 }

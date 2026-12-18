@@ -5941,7 +5941,7 @@
      "type": "result",
      "tool": "write_create_card",
      "isError": true,
-     "text": "Created Task 50014 but could not assign Foxxo Vulpes as Developer\nmessage: 403: Access denied\nstatus: 403\nbody: {\"Status\":\"Error\",\"Message\":\"Access denied\"}\nrequest: POST https://tp.example/api/v1/Assignments?format=json&resultFormat=json&access_token=***\ndetails: {\"alreadyDone\":[{\"created\":{\"id\":50014,\"type\":\"Task\"}},{\"removedDefault\":{\"id\":50018,\"user\":\"Giorgio Verdi (16)\",\"role\":\"Product Owner\"}}]}"
+     "text": "Created Task 50014 but could not assign Foxxo Vulpes as Developer\nmessage: 403: Access denied (the token lacks permission for this; an administrator token may be needed)\nstatus: 403\nbody: {\"Status\":\"Error\",\"Message\":\"Access denied\"}\nrequest: POST https://tp.example/api/v1/Assignments?format=json&resultFormat=json&access_token=***\ndetails: {\"alreadyDone\":[{\"created\":{\"id\":50014,\"type\":\"Task\"}},{\"removedDefault\":{\"id\":50018,\"user\":\"Giorgio Verdi (16)\",\"role\":\"Product Owner\"}}]}"
     }
    ]
   },
@@ -8945,10 +8945,78 @@
      }
     },
     {
+     "type": "http",
+     "method": "GET",
+     "path": "/api/v1/UserStories/36216",
+     "query": [
+      [
+       "format",
+       "json"
+      ],
+      [
+       "include",
+       "[Id,Name,EntityState[Id,Name],Effort,RoleEfforts[Id,Role[Id,Name],Effort]]"
+      ],
+      [
+       "innerTake",
+       "1000"
+      ],
+      [
+       "access_token",
+       "test-token-0000"
+      ]
+     ],
+     "headers": {
+      "Accept": "application/json"
+     },
+     "body": null,
+     "response": {
+      "status": 503,
+      "headers": {
+       "content-type": "application/json"
+      },
+      "text": "{\"Message\":\"Service Unavailable\"}"
+     }
+    },
+    {
+     "type": "http",
+     "method": "GET",
+     "path": "/api/v1/UserStories/36216",
+     "query": [
+      [
+       "format",
+       "json"
+      ],
+      [
+       "include",
+       "[Id,Name,EntityState[Id,Name],Effort,RoleEfforts[Id,Role[Id,Name],Effort]]"
+      ],
+      [
+       "innerTake",
+       "1000"
+      ],
+      [
+       "access_token",
+       "test-token-0000"
+      ]
+     ],
+     "headers": {
+      "Accept": "application/json"
+     },
+     "body": null,
+     "response": {
+      "status": 503,
+      "headers": {
+       "content-type": "application/json"
+      },
+      "text": "{\"Message\":\"Service Unavailable\"}"
+     }
+    },
+    {
      "type": "result",
      "tool": "write_set_state",
      "isError": false,
-     "text": "{\"card\":{\"id\":36406,\"type\":\"Task\",\"name\":\"Add delivery date\"},\"state\":{\"before\":\"Open\",\"requested\":\"Coded\",\"after\":\"Coded\",\"changed\":true},\"teamStates\":[{\"team\":\"Core Team\",\"state\":\"Coded\"}],\"parent\":{\"id\":36216,\"type\":\"UserStory\",\"name\":\"Review and manage orders\",\"unknown\":\"the parent could not be read after the write (503: Service Unavailable); side effects are unknown\"}}"
+     "text": "{\"card\":{\"id\":36406,\"type\":\"Task\",\"name\":\"Add delivery date\"},\"state\":{\"before\":\"Open\",\"requested\":\"Coded\",\"after\":\"Coded\",\"changed\":true},\"teamStates\":[{\"team\":\"Core Team\",\"state\":\"Coded\"}],\"parent\":{\"id\":36216,\"type\":\"UserStory\",\"name\":\"Review and manage orders\",\"unknown\":\"the parent could not be read after the write (503: Service Unavailable (Targetprocess is temporarily unavailable: try again shortly)); side effects are unknown\"}}"
     }
    ]
   },
@@ -10122,7 +10190,7 @@
      "type": "result",
      "tool": "write_assign",
      "isError": true,
-     "text": "Could not assign Giorgia Rossi as Developer on 36216; nobody was removed\nmessage: 403: Access denied\nstatus: 403\nbody: {\"Status\":\"Error\",\"Message\":\"Access denied\"}\nrequest: POST https://tp.example/api/v1/Assignments?format=json&resultFormat=json&access_token=***"
+     "text": "Could not assign Giorgia Rossi as Developer on 36216; nobody was removed\nmessage: 403: Access denied (the token lacks permission for this; an administrator token may be needed)\nstatus: 403\nbody: {\"Status\":\"Error\",\"Message\":\"Access denied\"}\nrequest: POST https://tp.example/api/v1/Assignments?format=json&resultFormat=json&access_token=***"
     }
    ]
   },

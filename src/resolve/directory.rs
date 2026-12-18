@@ -864,11 +864,13 @@ mod tests {
                     Some(r) => Response {
                         status: r.status,
                         location: None,
+                        retry_after: None,
                         body: Ok(r.body.to_string()),
                     },
                     None => Response {
                         status: 404,
                         location: None,
+                        retry_after: None,
                         body: Ok("{}".into()),
                     },
                 })

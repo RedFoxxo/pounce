@@ -8,7 +8,7 @@ pub mod v1;
 pub mod v2;
 
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -161,6 +161,8 @@ pub struct Request {
 pub struct Response {
     pub status: u16,
     pub location: Option<String>,
+    /// The `Retry-After` header, as sent.
+    pub retry_after: Option<String>,
     /// The body, or why reading it failed.
     pub body: Result<String, String>,
 }
@@ -180,6 +182,7 @@ impl Network {
     pub fn new() -> Self {
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(10))
             .build()
             .expect("the HTTP client builds");
         Network { client }
@@ -230,10 +233,16 @@ impl Transport for Network {
                 .get("location")
                 .and_then(|v| v.to_str().ok())
                 .map(str::to_string);
+            let retry_after = response
+                .headers()
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string);
             let body = response.text().await.map_err(|e| e.to_string());
             Ok(Response {
                 status,
                 location,
+                retry_after,
                 body,
             })
         })
@@ -257,6 +266,41 @@ fn reason_of(error: reqwest::Error) -> String {
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 const BODY_CAP: usize = 4000;
+/// Idempotent GETs are retried this many times after a transient failure; writes never are.
+const MAX_RETRIES: usize = 2;
+/// The longest a `Retry-After` is honoured.
+const RETRY_AFTER_CAP: Duration = Duration::from_secs(10);
+/// Base of the backoff between retries (tests do not wait).
+const RETRY_PAUSE: Duration = if cfg!(test) {
+    Duration::ZERO
+} else {
+    Duration::from_millis(400)
+};
+
+/// How long to wait before retry number `attempt` (0-based): the server's `Retry-After`
+/// seconds (at most [`RETRY_AFTER_CAP`]), else `pause` doubled per attempt plus jitter.
+fn retry_delay(attempt: usize, retry_after: Option<&str>, pause: Duration) -> Duration {
+    if let Some(seconds) = retry_after.and_then(|v| v.trim().parse::<u64>().ok()) {
+        return Duration::from_secs(seconds).min(RETRY_AFTER_CAP);
+    }
+    let base = pause * 2u32.pow(attempt as u32);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.subsec_nanos())
+        .unwrap_or(0);
+    base + base.mul_f64(f64::from(nanos % 1000) / 1000.0)
+}
+
+/// A short next step for the statuses users meet most.
+fn status_hint(status: u16) -> Option<&'static str> {
+    match status {
+        401 => Some("TP_TOKEN was rejected: it may be wrong or expired"),
+        403 => Some("the token lacks permission for this; an administrator token may be needed"),
+        429 => Some("Targetprocess is rate limiting: try again shortly"),
+        502..=504 => Some("Targetprocess is temporarily unavailable: try again shortly"),
+        _ => None,
+    }
+}
 
 pub struct Http {
     pub base_url: String,
@@ -339,7 +383,29 @@ impl Http {
             request: Some(shown.clone()),
         };
 
-        let response = match self.transport.send(request, self.timeout).await {
+        let mut attempt = 0;
+        let sent = loop {
+            let sent = self.transport.send(request.clone(), self.timeout).await;
+            // Only a GET is safe to repeat; a timeout already cost the whole wait.
+            let wait = if spec.method == Method::Get && attempt < MAX_RETRIES {
+                match &sent {
+                    Ok(r) if matches!(r.status, 429 | 502 | 503 | 504) => {
+                        Some(retry_delay(attempt, r.retry_after.as_deref(), RETRY_PAUSE))
+                    }
+                    Err(reason) if !reason.starts_with("TimeoutError") => {
+                        Some(retry_delay(attempt, None, RETRY_PAUSE))
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            let Some(wait) = wait else { break sent };
+            attempt += 1;
+            (self.log)(&format!("retry {attempt} of {MAX_RETRIES}: {shown}"));
+            tokio::time::sleep(wait).await;
+        };
+        let response = match sent {
             Ok(r) => r,
             Err(reason) => {
                 let unknown = if spec.method == Method::Get {
@@ -404,11 +470,11 @@ impl Http {
             ));
         }
         if !ok {
-            return Err(failed(
-                response.status,
-                error_message(response.status, &text),
-                cap_body(&text),
-            ));
+            let mut message = error_message(response.status, &text);
+            if let Some(hint) = status_hint(response.status) {
+                message = format!("{message} ({hint})");
+            }
+            return Err(failed(response.status, message, cap_body(&text)));
         }
         if spec.expect_text {
             return Ok(Value::String(text));
@@ -472,8 +538,9 @@ pub fn error_message(status: u16, text: &str) -> String {
             }
         }
     }
-    if let Some(m) = regex::Regex::new(r"<Message>([\s\S]*?)</Message>")
-        .unwrap()
+    static XML_MESSAGE: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"<Message>([\s\S]*?)</Message>").unwrap());
+    if let Some(m) = XML_MESSAGE
         .captures(trimmed)
         .and_then(|c| c.get(1))
         .filter(|m| !m.as_str().is_empty())

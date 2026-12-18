@@ -1690,7 +1690,7 @@
      "type": "result",
      "tool": "admin_undelete",
      "isError": true,
-     "text": "Undelete refused: an administrator token is required\nmessage: 403: Access denied\nstatus: 403\nbody: {\"Message\":\"Access denied\"}\nrequest: POST https://tp.example/api/v1/undelete?format=json&access_token=***"
+     "text": "Undelete refused: an administrator token is required\nmessage: 403: Access denied (the token lacks permission for this; an administrator token may be needed)\nstatus: 403\nbody: {\"Message\":\"Access denied\"}\nrequest: POST https://tp.example/api/v1/undelete?format=json&access_token=***"
     },
     {
      "type": "call",

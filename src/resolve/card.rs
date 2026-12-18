@@ -148,6 +148,7 @@ mod tests {
                 Ok(Response {
                     status: self.status,
                     location: None,
+                    retry_after: None,
                     body: Ok(self.text.to_string()),
                 })
             })

@@ -635,6 +635,7 @@ pub(crate) mod tests {
                 Ok(Response {
                     status,
                     location: None,
+                    retry_after: None,
                     body: Ok(text),
                 })
             })
@@ -800,7 +801,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn load_catalog_retries_a_failed_meta_once_then_uses_the_snapshot_entry() {
+    async fn load_catalog_retries_a_failed_meta_twice_then_uses_the_snapshot_entry() {
         let story_calls = Arc::new(AtomicUsize::new(0));
         let counter = story_calls.clone();
         let stub = Stub::default()
@@ -818,7 +819,7 @@ pub(crate) mod tests {
         let data = load_catalog(&stub.v1(), &quiet(), 0, Some(snapshot))
             .await
             .unwrap();
-        assert_eq!(story_calls.load(AtomicOrdering::SeqCst), 2);
+        assert_eq!(story_calls.load(AtomicOrdering::SeqCst), 3);
         let story = data
             .resources
             .iter()
@@ -909,7 +910,7 @@ pub(crate) mod tests {
         let story_meta = Arc::new(AtomicUsize::new(0));
         let counter = story_meta.clone();
         let stub = instance().first("/api/v1/UserStories/meta", move || {
-            if counter.fetch_add(1, AtomicOrdering::SeqCst) < 2 {
+            if counter.fetch_add(1, AtomicOrdering::SeqCst) < 3 {
                 unavailable()
             } else {
                 (200, STORY_META.to_string())
@@ -921,7 +922,7 @@ pub(crate) mod tests {
         assert!(first.find("UserStory").unwrap().collections.len() > 10);
         let second = provider.get(&names(&["UserStory"])).await;
         assert_eq!(second.source, Source::Live);
-        assert_eq!(story_meta.load(AtomicOrdering::SeqCst), 3);
+        assert_eq!(story_meta.load(AtomicOrdering::SeqCst), 4);
     }
 
     #[tokio::test]
@@ -930,7 +931,7 @@ pub(crate) mod tests {
         let index = Arc::new(AtomicUsize::new(0));
         let counter = index.clone();
         let stub = instance().first("/api/v1/Index/meta", move || {
-            if counter.fetch_add(1, AtomicOrdering::SeqCst) == 0 {
+            if counter.fetch_add(1, AtomicOrdering::SeqCst) < 3 {
                 (503, json!({ "Message": "down" }).to_string())
             } else {
                 (200, INDEX.to_string())
@@ -945,7 +946,7 @@ pub(crate) mod tests {
             provider.get(&names(&["UserStory"])).await.source,
             Source::Live
         );
-        assert_eq!(index.load(AtomicOrdering::SeqCst), 2);
+        assert_eq!(index.load(AtomicOrdering::SeqCst), 4);
     }
 
     /// Targetprocess 2611 answers `Context/meta` with an HTML page whatever the format asked;

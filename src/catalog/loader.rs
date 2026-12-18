@@ -446,14 +446,6 @@ where
     out.into_inner().unwrap().into_iter().flatten().collect()
 }
 
-/// One retry for transient failures; a 404 means the resource does not exist here.
-async fn fetch_meta_retrying(v1: &V1, path: &str) -> Res<Value> {
-    match fetch_meta(v1, path).await {
-        Err(e) if e.status != 404 => fetch_meta(v1, path).await,
-        first => first,
-    }
-}
-
 /// `/api/v1/Index/meta`: every listed resource.
 pub async fn load_index(v1: &V1) -> Res<Vec<IndexEntry>> {
     let index = v1.get_text("Index/meta", Query::new()).await?;
@@ -509,7 +501,7 @@ pub async fn load_resource(
     fallback: Fallback,
 ) -> LoadedResource {
     let gone = || target.listed.then(|| Arc::new(unavailable(target)));
-    let reason = match fetch_meta_retrying(v1, &target.path).await {
+    let reason = match fetch_meta(v1, &target.path).await {
         Ok(meta) => {
             return LoadedResource {
                 resource: Some(Arc::new(parse_meta(&meta, target))),
