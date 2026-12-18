@@ -44,8 +44,8 @@ Rust (edition 2024, stable, 1.89 or newer): `tokio` (current-thread runtime),
 `reqwest` with rustls and ring, `serde_json` (with `preserve_order`, so answers
 keep the key order the TypeScript build had), `regex`, `chrono` (today's date for
 time records), `base64`, `percent-encoding`, `url`, `unicode-normalization`
-(accent-insensitive name matching). No MCP SDK: `src/mcp.rs` speaks the protocol
-by hand. HTML ↔ text for descriptions is a small in-house converter
+(accent-insensitive name matching). The MCP protocol layer is the shared
+`mcp-den` crate (library `den`), wired in `src/mcp.rs`. HTML ↔ text for descriptions is a small in-house converter
 (`src/format/html.rs`); add a crate only for a concrete need it cannot meet.
 
 The version lives only in `Cargo.toml`. Before every commit run
@@ -76,7 +76,7 @@ may point to a raw tool; say "(raw toolset)" there, since it may not be register
 ```
 src/
   main.rs              flags (--version, --help, --snapshot), config, context, stdio loop
-  mcp.rs               MCP over stdio by hand: initialize (2025-11-25 and earlier) or per-request _meta (2026-07-28), server/discover, ping, tools/list, tools/call (concurrent, stopped by notifications/cancelled)
+  mcp.rs               den wiring: `Pounce` implements `den::Handler` (each call runs `tools::call`, which takes the per-card lock and the task-local dry-run recorder inside den's per-call task); den serves both protocol eras, cancellation and panic safety
   schema.rs            parameter definitions → published JSON schema + argument validation
   config.rs            env loading + validation
   replay.rs            (test) replays tests/golden/transcripts against the tools

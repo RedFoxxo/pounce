@@ -20,6 +20,8 @@ path = "src/main.rs"
 
 [dependencies]
 base64 = "0.23"
+# The MCP protocol layer shared by the RedFoxxo servers (library name `den`).
+mcp-den = "0.1"
 # Today's date in the local time zone, for time records logged without a date.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 percent-encoding = "2.3"
