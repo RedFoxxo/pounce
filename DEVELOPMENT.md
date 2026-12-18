@@ -6,7 +6,7 @@ before changing behaviour.
 
 ## Commands
 
-pounce is a Rust crate (stable Rust, 1.85 or newer); nothing else is needed to
+pounce is a Rust crate (stable Rust, 1.89 or newer); nothing else is needed to
 build or test it.
 
 ```sh

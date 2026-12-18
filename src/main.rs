@@ -65,9 +65,7 @@ async fn main() {
         }
     };
 
-    rustls::crypto::ring::default_provider()
-        .install_default()
-        .expect("no other TLS provider is installed");
+    install_tls();
     // stdout belongs to the MCP transport; everything else goes to stderr.
     let log: Logger = Arc::new(|line| eprintln!("pounce: {line}"));
     if snapshot {
@@ -110,4 +108,13 @@ async fn write_snapshot(config: config::Config, log: Logger) {
             std::process::exit(1);
         }
     }
+}
+
+/// ring builds for every release target with only a C compiler. rustls marks it deprecated for
+/// lacking post-quantum key exchange; moving to aws-lc-rs for that is a separate decision.
+#[allow(deprecated)]
+fn install_tls() {
+    rustls::crypto::ring::default_provider()
+        .install_default()
+        .expect("no other TLS provider is installed");
 }

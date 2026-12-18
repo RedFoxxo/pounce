@@ -40,7 +40,7 @@ any of these.
 
 ## Stack
 
-Rust (edition 2024, stable, 1.85 or newer): `tokio` (current-thread runtime),
+Rust (edition 2024, stable, 1.89 or newer): `tokio` (current-thread runtime),
 `reqwest` with rustls and ring, `serde_json` (with `preserve_order`, so answers
 keep the key order the TypeScript build had), `regex`, `chrono` (today's date for
 time records), `base64`, `percent-encoding`, `url`, `unicode-normalization`

@@ -26,6 +26,7 @@ impl Live {
     fn connect() -> Live {
         let env: HashMap<String, String> = std::env::vars().collect();
         let config = load_config(&env).expect("TP_BASE_URL and TP_TOKEN name the instance to read");
+        #[allow(deprecated)] // ring: see install_tls in main.rs
         let _ = rustls::crypto::ring::default_provider().install_default();
         let ctx = context::context(
             config,
