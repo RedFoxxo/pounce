@@ -20,7 +20,7 @@ use crate::resolve::directory::{
     V1Ref, custom_field_options, full_name, is_active_user, is_team_workflow_state,
 };
 use crate::resolve::matching::{MatchSpec, r#match, norm};
-use crate::schema::{Field, Kind, field, limit, pattern, string};
+use crate::schema::{Field, Kind, calendar_date, field, limit, string};
 use crate::tools::generic::validate::{js_number, js_string};
 use crate::tools::params::{id, name_or_id};
 use crate::tools::{Ctx, Tool, failed, handler, invalid, success};
@@ -255,7 +255,7 @@ async fn search_cards(
         .list(&r.path, &query(where_.iter().collect()))
         .await
         .map_err(failed("Search failed"))?;
-    let truncated = result.truncated;
+    let mut truncated = result.truncated;
     let mut found = result.items;
     if let Some(also) = also_id {
         let first = format!("(Id eq {})", js_number(also));
@@ -273,6 +273,11 @@ async fn search_cards(
                 .filter(|c| c.get("Id").and_then(Value::as_f64) != Some(also)),
         );
         found = merged;
+        // The card named by id comes on top of a full page: keep to the limit asked for.
+        if found.len() > args.limit {
+            found.truncate(args.limit);
+            truncated = true;
+        }
     }
     let cards: Vec<Value> = found.iter().map(card_summary).collect();
     let mut by_state: Map<String, Value> = Map::new();
@@ -968,10 +973,10 @@ fn read_times() -> Tool {
             name_or_id("user")
                 .optional()
                 .describe("Person, or \"me\"; this or id required"),
-            field("from", pattern(r"^\d{4}-\d{2}-\d{2}$", None))
+            field("from", calendar_date())
                 .optional()
                 .describe("First day, YYYY-MM-DD"),
-            field("to", pattern(r"^\d{4}-\d{2}-\d{2}$", None))
+            field("to", calendar_date())
                 .optional()
                 .describe("Last day, YYYY-MM-DD"),
             limit("limit", 500, 5000).describe("Max entries per kind (default 500)"),

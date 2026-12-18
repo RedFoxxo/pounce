@@ -359,6 +359,30 @@ async fn pages_with_take_1000_until_next_is_absent() {
 }
 
 #[tokio::test]
+async fn a_row_repeated_across_a_page_boundary_is_listed_once() {
+    let stub = Stub::default()
+        .route(
+            "GET",
+            "/api/v1/Users",
+            &[("skip", "0")],
+            200,
+            page(1..=1000, true),
+        )
+        .route(
+            "GET",
+            "/api/v1/Users",
+            &[("skip", "1000")],
+            200,
+            page([1000, 1001], false),
+        );
+    let r = client(&stub)
+        .list("Users", &ListOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(r.items.len(), 1001);
+}
+
+#[tokio::test]
 async fn reports_truncated_when_the_cap_is_reached_with_pages_left() {
     let stub = Stub::default().route(
         "GET",

@@ -129,6 +129,8 @@ impl V1 {
         let limit = options.limit.unwrap_or(DEFAULT_LIST_LIMIT).max(1);
         let mut items: Vec<Value> = Vec::new();
         let mut skip = 0;
+        // A list sorted by a field that changes (ModifyDate) can repeat a row across a page boundary.
+        let mut seen = std::collections::HashSet::new();
         loop {
             let take = PAGE_SIZE.min(limit - items.len());
             let query = read_query(&options.read)
@@ -146,7 +148,15 @@ impl V1 {
                 _ => Vec::new(),
             };
             let got = page_items.len();
-            items.extend(page_items.into_iter().map(normalize_v1_dates));
+            items.extend(
+                page_items
+                    .into_iter()
+                    .filter(|item| match item.get("Id").and_then(Value::as_i64) {
+                        Some(id) => seen.insert(id),
+                        None => true,
+                    })
+                    .map(normalize_v1_dates),
+            );
             let next = page.get("Next").is_some_and(|n| match n {
                 Value::String(s) => !s.is_empty(),
                 Value::Null | Value::Bool(false) => false,

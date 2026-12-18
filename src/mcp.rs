@@ -392,7 +392,8 @@ mod tests {
     #[tokio::test]
     async fn a_cancelled_call_stops_and_is_not_answered() {
         let call = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_card","arguments":{"id":1}}});
-        let cancel = json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}});
+        let cancel =
+            json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}});
         let ping = json!({"jsonrpc":"2.0","id":2,"method":"ping"});
         let answers = tokio::time::timeout(
             Duration::from_secs(10),

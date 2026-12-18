@@ -30,7 +30,7 @@ use crate::http::{Res, TpErr};
 use crate::resolve::card::{CardInfo, ProjectRef, card_info};
 use crate::resolve::directory::{TpRole, TpState, TpUser, V1Ref, full_name};
 use crate::resolve::matching::{MatchSpec, Partial, Resolved, match_in};
-use crate::schema::{Args, Field, Kind, field, list, nonempty, pattern, string};
+use crate::schema::{Args, Field, Kind, calendar_date, field, list, nonempty, string};
 use crate::tools::generic::policy::is_admin_resource;
 use crate::tools::generic::validate::{
     Mode, catalog_for_body, js_json, js_number, js_string, prepare_body, unpersisted,
@@ -2049,9 +2049,9 @@ fn write_log_time() -> Tool {
             )
             .optional()
             .describe("Remaining time to set on the card"),
-            field("date", pattern(r"^\d{4}-\d{2}-\d{2}$", None))
+            field("date", calendar_date())
                 .optional()
-                .describe("YYYY-MM-DD; default today (server time zone)"),
+                .describe("YYYY-MM-DD; default today (time zone of the machine running pounce)"),
             text_param("description").describe("What the time was spent on"),
             role("role")
                 .optional()

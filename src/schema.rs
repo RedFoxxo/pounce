@@ -90,6 +90,22 @@ pub fn pattern(re: &str, message: Option<&'static str>) -> Kind {
     }
 }
 
+/// `YYYY-MM-DD` that is a day on the calendar ("2026-13-45" is refused here, not by Targetprocess).
+pub fn calendar_date() -> Kind {
+    Kind::Str {
+        trim: false,
+        min: None,
+        pattern: Some((
+            Regex::new(r"^\d{4}-\d{2}-\d{2}$").expect("valid pattern"),
+            None,
+        )),
+        refine: Some((
+            |s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok(),
+            "must be a real date, YYYY-MM-DD",
+        )),
+    }
+}
+
 pub fn list(item: Kind, min: Option<usize>, max: Option<usize>) -> Kind {
     Kind::List {
         item: Box::new(item),
@@ -579,6 +595,15 @@ mod tests {
             field("id", Kind::Id),
             field("steps", list(step, None, None)),
         ]
+    }
+
+    #[test]
+    fn a_date_must_exist_on_the_calendar() {
+        let fields = vec![field("day", calendar_date())];
+        assert!(validate(&fields, &json!({ "day": "2026-02-28" })).is_ok());
+        assert!(validate(&fields, &json!({ "day": "2026-13-45" })).is_err());
+        assert!(validate(&fields, &json!({ "day": "2026-02-30" })).is_err());
+        assert!(validate(&fields, &json!({ "day": "26-2-3" })).is_err());
     }
 
     #[test]
