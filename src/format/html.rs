@@ -217,6 +217,9 @@ fn close_top(stack: &mut Vec<Element>) {
     }
 }
 
+/// The deepest element nesting kept; real descriptions stay far below it.
+const MAX_DEPTH: usize = 200;
+
 fn parse_html(html: &str) -> Vec<Node> {
     let mut stack = vec![Element {
         tag: "#root".into(),
@@ -263,6 +266,11 @@ fn parse_html(html: &str) -> Vec<Node> {
             && stack.last().is_some_and(|t| t.tag == tag_name)
         {
             close_top(&mut stack);
+        }
+        // Past this depth a start tag adds nothing: its content is read as part of the parent,
+        // so the recursion that renders the tree stays shallow.
+        if stack.len() > MAX_DEPTH && !VOID.contains(&tag_name.as_str()) && !self_closed {
+            continue;
         }
         let attrs = parse_attrs(m.get(2).map_or("", |a| a.as_str()));
         let el = Element {
@@ -872,6 +880,18 @@ mod tests {
     }
 
     /// Four times the input must take far less than sixteen times as long (quadratic).
+    #[test]
+    fn survives_tens_of_thousands_of_nested_elements() {
+        for tag in ["div", "span", "ul"] {
+            let nested = format!(
+                "{}deep{}",
+                format!("<{tag}>").repeat(50_000),
+                format!("</{tag}>").repeat(50_000)
+            );
+            assert!(t(&nested).contains("deep"));
+        }
+    }
+
     /// A ratio, not a time limit: unoptimized test builds on CI runners are slow.
     #[test]
     fn runs_in_linear_time_on_many_unclosed_tags() {
