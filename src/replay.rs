@@ -483,3 +483,80 @@ fn same_ignores_key_order_and_number_form() {
     ));
     assert!(!same(&json!({ "a": 6 }), &json!({ "a": 6, "b": null })));
 }
+
+/// Answers every request with project 42 in process 7, and records what is written.
+struct ProjectOnly(Arc<Mutex<Vec<String>>>);
+
+impl Transport for ProjectOnly {
+    fn send(
+        &self,
+        request: Request,
+        _timeout: Duration,
+    ) -> BoxFuture<'_, Result<Response, String>> {
+        Box::pin(async move {
+            let got = recorded_form(&request);
+            if got.method != "GET" {
+                self.0.lock().unwrap().push(got.describe());
+            }
+            let project = json!({ "Id": 42, "Name": "Website", "Process": { "Id": 7 } });
+            let body = json!({
+                "ResourceType": "Project", "Id": 42, "Name": "Website", "Project": project,
+                "EntityType": { "Id": 1, "Name": "Project" },
+            });
+            Ok(Response {
+                status: 200,
+                location: None,
+                retry_after: None,
+                body: Ok(body.to_string()),
+            })
+        })
+    }
+}
+
+/// `Generals/{id}` also finds projects, programs and teams: the card tools must not become a
+/// way around the `admin_` tier.
+#[tokio::test]
+async fn card_tools_refuse_administration_resources_before_any_write() {
+    let writes = Arc::new(Mutex::new(Vec::new()));
+    let ctx = context::context(
+        Config::new(BASE, TOKEN),
+        context::Options {
+            transport: Box::new(ProjectOnly(writes.clone())),
+            log: Arc::new(|_| {}),
+            clock: Clock::fixed(0),
+            catalog: Some(crate::catalog::Provider::fixed(crate::catalog::snapshot())),
+            settle_delays_ms: vec![0],
+        },
+    );
+    let tools = tools::tools_for(&TOOLSETS);
+    for (tool, args) in [
+        (
+            "write_update_card",
+            json!({ "id": 42, "fields": { "IsActive": false } }),
+        ),
+        ("write_update_card", json!({ "id": 42, "name": "Renamed" })),
+        (
+            "write_set_custom_fields",
+            json!({ "id": 42, "fields": { "Budget": 1 } }),
+        ),
+        ("write_set_state", json!({ "id": 42, "state": "Done" })),
+        (
+            "write_set_role_effort",
+            json!({ "id": 42, "efforts": [{ "role": "Developer", "effort": 1 }] }),
+        ),
+        ("write_team", json!({ "id": 42, "add": ["Web"] })),
+    ] {
+        let got = tools::call(&ctx, &tools, tool, &args).await;
+        assert!(got.is_error, "{tool}: {}", got.text);
+        assert!(
+            got.text.contains("use admin_update"),
+            "{tool}: {}",
+            got.text
+        );
+    }
+    assert!(
+        writes.lock().unwrap().is_empty(),
+        "{:?}",
+        writes.lock().unwrap()
+    );
+}

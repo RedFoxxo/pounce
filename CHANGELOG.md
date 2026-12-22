@@ -3,6 +3,16 @@
 Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 `Cargo.toml` and is reported to MCP clients in the server handshake.
 
+## Unreleased
+
+- **Security: card tools no longer change projects, programs or teams.**
+  `write_update_card`, `write_set_custom_fields`, `write_set_state`,
+  `write_set_role_effort` and `write_team` took any id Targetprocess knows, so
+  they could edit what only the `admin_` tools should. They now refuse it before
+  anything is sent.
+- Items nested in a `fields` or collection argument can link a project, user or
+  other administration resource by `Id`, no longer create one.
+
 ## 2.2.1 — 2026-12-18
 
 - The release builds the Claude Desktop bundle again. 2.2.0 was tagged but

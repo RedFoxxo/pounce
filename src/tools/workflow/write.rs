@@ -31,7 +31,9 @@ use crate::resolve::card::{CardInfo, ProjectRef, card_info};
 use crate::resolve::directory::{TpRole, TpState, TpUser, V1Ref, full_name};
 use crate::resolve::matching::{MatchSpec, Partial, Resolved, match_in};
 use crate::schema::{Args, Field, Kind, calendar_date, field, list, nonempty, string};
-use crate::tools::generic::policy::is_admin_resource;
+use crate::tools::generic::policy::{
+    ADMIN_TOOLSET, WriteOperation, is_admin_resource, refuse_admin_resource,
+};
 use crate::tools::generic::validate::{
     Mode, catalog_for_body, js_json, js_number, js_string, prepare_body, unpersisted,
 };
@@ -112,6 +114,15 @@ fn js_sort(list: &mut [String]) {
 
 async fn load(ctx: &Ctx, card_id: i64) -> Result<CardRead, ToolResult> {
     read_card_raw(ctx, card_id).await.map_err(|p| p.to_result())
+}
+
+/// `load` for the tools that change the card itself. `Generals/{id}` also finds projects,
+/// programs and teams, which only the `admin_` tools change.
+async fn load_writable(ctx: &Ctx, card_id: i64) -> Result<CardRead, ToolResult> {
+    let card = load(ctx, card_id).await?;
+    refuse_admin_resource(&card.info.resource, WriteOperation::Update)
+        .map_err(|why| invalid(format!("{why} {ADMIN_TOOLSET}")))?;
+    Ok(card)
 }
 
 async fn reload(ctx: &Ctx, card: &CardRead) -> Res<Value> {
@@ -251,7 +262,7 @@ fn write_set_state() -> Tool {
 }
 
 async fn set_state(ctx: &Ctx, args: Args) -> Answer {
-    let card = load(ctx, args.id("id")).await?;
+    let card = load_writable(ctx, args.id("id")).await?;
     let info = &card.info;
     let raw = &card.raw;
     let (Some(process_id), Some(project)) = (info.process_id, &info.project) else {
@@ -756,7 +767,7 @@ fn write_set_role_effort() -> Tool {
 }
 
 async fn set_role_effort(ctx: &Ctx, args: Args) -> Answer {
-    let card = load(ctx, args.id("id")).await?;
+    let card = load_writable(ctx, args.id("id")).await?;
     if any_catalog(ctx)
         .await
         .member(&card.info.resource, "RoleEfforts")
@@ -831,7 +842,7 @@ fn write_set_custom_fields() -> Tool {
 }
 
 async fn set_custom_fields(ctx: &Ctx, args: Args) -> Answer {
-    let card = load(ctx, args.id("id")).await?;
+    let card = load_writable(ctx, args.id("id")).await?;
     let info = &card.info;
     let Some(process_id) = info.process_id else {
         return Err(invalid(format!(
@@ -889,7 +900,7 @@ async fn team(ctx: &Ctx, args: Args) -> Answer {
     if add.is_empty() && remove.is_empty() {
         return Err(invalid("pass add and/or remove"));
     }
-    let card = load(ctx, args.id("id")).await?;
+    let card = load_writable(ctx, args.id("id")).await?;
     let info = &card.info;
     if any_catalog(ctx)
         .await
@@ -1829,7 +1840,7 @@ fn tag_lower(t: &str) -> String {
 }
 
 async fn update_card(ctx: &Ctx, args: Args) -> Answer {
-    let card = load(ctx, args.id("id")).await?;
+    let card = load_writable(ctx, args.id("id")).await?;
     let info = &card.info;
     let catalog = any_catalog(ctx).await;
     let mut body = Map::new();

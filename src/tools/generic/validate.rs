@@ -7,6 +7,7 @@ use std::sync::{Arc, LazyLock};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
+use super::policy::{ADMIN_TOOLSET, WriteOperation, is_admin_resource, refuse_admin_resource};
 use crate::catalog::loader::decode_char_refs;
 use crate::catalog::{
     Catalog, CatalogCollection, CatalogResource, Member, Provider, Request, did_you_mean,
@@ -296,6 +297,17 @@ pub fn prepare_items(
             }
             continue;
         }
+        // Only the admin tools write an administration resource, and only they may create one
+        // inside another: the rest can link it by Id.
+        if !is_admin_resource(resource)
+            && let Some(Err(message)) =
+                child.map(|c| refuse_admin_resource(c, WriteOperation::Create))
+        {
+            problems.push(format!(
+                "{item_label}: {message} {ADMIN_TOOLSET} An existing one is linked with {{\"Id\": <number>}}."
+            ));
+            continue;
+        }
         let Some(child) = child.filter(|c| c.available) else {
             items.push(item.clone());
             continue;
@@ -505,6 +517,25 @@ mod tests {
             Value::Object(body),
             json!({ "Name": "New", "Project": { "Id": 26080 } })
         );
+    }
+
+    #[test]
+    fn a_nested_administration_resource_can_be_linked_but_not_created() {
+        let new = json!({ "Items": [{ "Name": "New", "Process": { "Id": 1 } }] });
+        let e = create("Release", json!({ "Name": "R1", "Projects": new })).unwrap_err();
+        assert!(
+            e.contains("Project is a configuration/administration resource"),
+            "{e}"
+        );
+        let body = create(
+            "Release",
+            json!({ "Name": "R1", "Projects": [{ "Id": 5 }] }),
+        )
+        .unwrap();
+        assert_eq!(body["Projects"], json!({ "Items": [{ "Id": 5 }] }));
+        // An administration resource is only written by the admin tools, which may nest others.
+        let member = json!([{ "User": { "Id": 3 }, "Role": { "Id": 1 } }]);
+        assert!(create("Project", json!({ "Name": "P", "ProjectMembers": member })).is_ok());
     }
 
     #[test]

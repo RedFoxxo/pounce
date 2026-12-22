@@ -84,6 +84,21 @@ pub fn is_admin_resource(resource: &CatalogResource) -> bool {
     ADMIN_RESOURCES.contains(&resource.name.as_str())
 }
 
+/// Said by the default toolset's tools, where the admin tools may not be listed.
+pub const ADMIN_TOOLSET: &str = "(The admin_ tools need the admin toolset.)";
+
+/// Refuses `op` on an administration resource, for the tools of the other tiers.
+pub fn refuse_admin_resource(resource: &CatalogResource, op: WriteOperation) -> Lookup<()> {
+    if is_admin_resource(resource) {
+        let (_, admin_tool) = op.tools();
+        return Err(format!(
+            "{} is a configuration/administration resource; use {admin_tool} instead.",
+            resource.name
+        ));
+    }
+    Ok(())
+}
+
 /// Resolves the resource and checks that the operation exists on it and that
 /// the calling tier is the right one (admin resources only through admin_*).
 pub fn resolve_writable<'c>(
@@ -98,15 +113,10 @@ pub fn resolve_writable<'c>(
         return Err(read_only.to_string());
     }
 
-    let admin = is_admin_resource(resource);
-    let (write_tool, admin_tool) = op.tools();
-    if admin && tier != WriteTier::Admin {
-        return Err(format!(
-            "{} is a configuration/administration resource; use {admin_tool} instead.",
-            resource.name
-        ));
-    }
-    if !admin && tier == WriteTier::Admin {
+    let (write_tool, _) = op.tools();
+    if tier != WriteTier::Admin {
+        refuse_admin_resource(resource, op)?;
+    } else if !is_admin_resource(resource) {
         return Err(format!(
             "{} is not an administration resource; use {write_tool} instead.",
             resource.name
