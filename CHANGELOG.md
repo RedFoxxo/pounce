@@ -3,6 +3,12 @@
 Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 `Cargo.toml` and is reported to MCP clients in the server handshake.
 
+## Unreleased
+
+- After a 502, 503 or 504, or an unreadable answer, a write says that it may have
+  been applied and to check first. It said "try again shortly", which could
+  create a second card, comment or time entry.
+
 ## 2.2.2 — 2026-12-22
 
 - **Security: card tools no longer change projects, programs or teams.**

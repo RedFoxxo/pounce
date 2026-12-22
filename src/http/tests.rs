@@ -569,6 +569,40 @@ async fn a_write_whose_response_body_cannot_be_read_says_it_was_most_likely_appl
 }
 
 #[tokio::test]
+async fn a_write_that_may_have_been_applied_is_never_said_to_be_safe_to_repeat() {
+    for (status, body, says) in [
+        (502, "Bad Gateway", "may or may not have been applied"),
+        (504, "Gateway Timeout", "may or may not have been applied"),
+        (201, "<html>proxy</html>", "most likely applied"),
+    ] {
+        let answer = move || Response {
+            status,
+            location: None,
+            retry_after: None,
+            body: Ok(body.into()),
+        };
+        let stub = Stub::default().on(move |_| Some(Ok(answer())));
+        let e = client(&stub)
+            .create("Times", json!({ "Spent": 1 }), &WriteOptions::default())
+            .await
+            .unwrap_err();
+        assert!(
+            e.message.contains(says) && e.message.contains("check before retrying"),
+            "{status}: {}",
+            e.message
+        );
+        assert!(!e.message.contains("try again shortly"), "{}", e.message);
+        // Reading again is harmless.
+        let stub = Stub::default().on(move |_| Some(Ok(answer())));
+        let e = client(&stub)
+            .get("Times", 1, &ReadOptions::default())
+            .await
+            .unwrap_err();
+        assert!(!e.message.contains("applied"), "{status}: {}", e.message);
+    }
+}
+
+#[tokio::test]
 async fn caps_large_error_bodies() {
     let page = format!("<html>{}</html>", "x".repeat(10_000));
     let stub = Stub::default().route("GET", "/api/v1/Bugs/1", &[], 500, json!(page));

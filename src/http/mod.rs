@@ -475,7 +475,14 @@ impl Http {
         }
         if !ok {
             let mut message = error_message(response.status, &text);
-            if let Some(hint) = status_hint(response.status) {
+            // A gateway answers these also when Targetprocess did save the change.
+            let unknown = spec.method != Method::Get && matches!(response.status, 502..=504);
+            if unknown {
+                message = format!(
+                    "{message} (Targetprocess is temporarily unavailable; the {} may or may not have been applied, so check before retrying)",
+                    spec.method.as_str()
+                );
+            } else if let Some(hint) = status_hint(response.status) {
                 message = format!("{message} ({hint})");
             }
             return Err(failed(response.status, message, cap_body(&text)));
@@ -487,10 +494,18 @@ impl Http {
             return Ok(Value::Null);
         }
         serde_json::from_str(&text).map_err(|_| {
+            let unknown = if spec.method == Method::Get {
+                String::new()
+            } else {
+                format!(
+                    "; it answered {}, so the write was most likely applied: check before retrying",
+                    response.status
+                )
+            };
             failed(
                 response.status,
                 format!(
-                    "Expected JSON from Targetprocess but got {}",
+                    "Expected JSON from Targetprocess but got {}{unknown}",
                     describe_body(&text)
                 ),
                 cap_body(&text),
