@@ -3,7 +3,7 @@
 Versions follow [Semantic Versioning](https://semver.org/). The version lives in
 `Cargo.toml` and is reported to MCP clients in the server handshake.
 
-## Unreleased
+## 2.2.2 — 2026-12-22
 
 - **Security: card tools no longer change projects, programs or teams.**
   `write_update_card`, `write_set_custom_fields`, `write_set_state`,
