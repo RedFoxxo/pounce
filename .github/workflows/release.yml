@@ -120,7 +120,7 @@ jobs:
           sha256sum pounce-* pounce.mcpb > SHA256SUMS
           cat SHA256SUMS
       # Verify with: gh attestation verify <file> --repo RedFoxxo/pounce
-      - uses: actions/attest-build-provenance@v3
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             dist/pounce-*
